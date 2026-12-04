@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 3,
+  "compilerVersion": "1",
+  "typescriptVersion": "5.9.3",
+  "nodeOracle": "v24.22.2",
+  "goVersion": "go1.27.4",
+  "runtimeVersion": "1",
+  "package": "generated",
+  "hostImport": "github.com/MichaelKinsy/PiG/lib-ts2go/host",
+  "hostABI": "micropi/v1",
+  "moduleResolution": "node+aliases",
+  "sourceHash": "1681e4365acead1b1ddca5d0ca073673a616a5939161e6a26d680a32091fa635",
+  "configHash": "bd60dffa862eedc79f79f460964d2d7b7ee48d9415862c5cabc2933e1b7ba224",
+  "inputs": [
+    {
+      "path": "host.ts",
+      "digest": "b2dc395d7c09d848a18396ef618ca514d4426230259970cb026d887a65f6f32a"
+    },
+    {
+      "path": "import_repro.ts",
+      "digest": "85787185961084f931b3f47377bf2b699067163818be9e506148b9c6cc059e97"
+    },
+    {
+      "path": "prompt_url_widget.ts",
+      "digest": "fab07ff368f8b05e0dfb33380b417c3e81b944a6d235ff6e920d637415d5c711"
+    },
+    {
+      "path": "redraws.ts",
+      "digest": "83ff43d2dfef541a01e554a306b1611fdfc9060a80cc0a4e47ba4d08df828a56"
+    },
+    {
+      "path": "tps.ts",
+      "digest": "c9c64bbb7b862ddc29fb84a1a419f2a9531ddb6911421e60df43609e297cf6ee"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "entry": "redraws.ts",
+  "include": ["host.ts", "redraws.ts", "tps.ts", "prompt_url_widget.ts", "import_repro.ts"],
+  "outDir": "../generated",
+  "module": "github.com/MichaelKinsy/PiG/lib-ts2go",
+  "strict": true,
+  "library": true,
+  "package": "generated",
+  "hostImport": "github.com/MichaelKinsy/PiG/lib-ts2go/host",
+  "hostABI": "micropi/v1"
+}
