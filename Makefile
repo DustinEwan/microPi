@@ -1,3 +1,15 @@
+
+TS2GO ?= ts2go
+TS2GO_NODE ?= node
+export TS2GO_NODE
+
+.PHONY: lib-ts2go-generate lib-ts2go-check
+lib-ts2go-generate: ## Regenerate compiled extensions with ts2go
+	cd lib-ts2go && TS2GO=$(TS2GO) go generate ./...
+
+lib-ts2go-check: ## Fail when compiled extensions are stale
+	$(TS2GO) library lib-ts2go/ts --check
+
 # SPDX-License-Identifier: MIT
 #
 # PiG's command interface. Developers, CI, and coding agents run make targets
