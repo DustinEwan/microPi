@@ -1,0 +1,34 @@
+// Host bridge declarations. Each __ts2goHost_* function is implemented by the
+// Go package lib-ts2go/host using microPi's compiled-in extension API.
+declare function __ts2goHost_notify(message: string, kind: string): void;
+declare function __ts2goHost_registerCommand(name: string, description: string): void;
+declare function __ts2goHost_onEvent(name: string): void;
+declare function __ts2goHost_setWidget(key: string, lines: string): void;
+declare function __ts2goHost_setSessionName(name: string): void;
+declare function __ts2goHost_getSessionName(): string;
+declare function __ts2goHost_notifyError(message: string): void;
+declare function __ts2goHost_now(): number;
+declare function __ts2goHost_exec(command: string, args: string): string;
+declare function __ts2goHost_fetchText(url: string): string;
+declare function __ts2goHost_readFile(path: string): string;
+declare function __ts2goHost_writeFile(path: string, content: string): void;
+declare function __ts2goHost_fileExists(path: string): boolean;
+declare function __ts2goHost_cwd(): string;
+declare function __ts2goHost_sessionDir(): string;
+declare function __ts2goHost_sessionEntries(): string;
+declare function __ts2goHost_switchSession(path: string, notice: string): void;
+declare function __ts2goHost_customTui(): number;
+declare function __ts2goHost_confirm(title: string, message: string): boolean;
+declare function __ts2goHost_agentElapsedMs(): number;
+declare function __ts2goHost_agentUsage(): string;
+declare function __ts2goHost_promptMatch(text: string): string;
+declare function __ts2goHost_ghMetadata(kind: string, target: string, cwd: string): string;
+declare function __ts2goHost_parseRef(ref: string, cwd: string): string;
+declare function __ts2goHost_fetchGistSession(ref: string): string;
+declare function __ts2goHost_rewriteSessionCwd(raw: string, sourceCwd: string, targetCwd: string): string;
+declare function __ts2goHost_basename(path: string): string;
+declare function __ts2goHost_join(a: string, b: string): string;
+declare function __ts2goHost_sendNoticeToSession(path: string, notice: string, sourceCwd: string, targetCwd: string): void;
+declare function __ts2goHost_promptCapture(): string;
+declare function __ts2goHost_currentUserText(): string;
+declare function __ts2goHost_commandArgs(): string;

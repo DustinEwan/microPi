@@ -202,7 +202,7 @@ internal/evals/.eval/
 /.toolchain/
 /results/
 /upi
-.claude/
+.ts2go/
 .pi/settings.json
 .pi/hf-sessions/
 .pi/hf-sessions-backup/
