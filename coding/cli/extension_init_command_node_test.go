@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -11,13 +12,18 @@ func TestExtensionInitScaffoldsBuildAndRegister(t *testing.T) {
 	if testing.Short() {
 		t.Skip("scaffold registration builds language fixtures")
 	}
-	for _, language := range []string{"go", "python", "rust", "lisp", "node"} {
+	for _, language := range []string{"go", "python", "rust", "lisp", "ts2go"} {
 		if sdkLanguageStripped(language) {
 			continue
 		}
+		if language == "ts2go" {
+			if _, err := exec.LookPath("ts2go"); err != nil {
+				t.Skip("ts2go compiler not installed")
+			}
+		}
 		for _, isolated := range []bool{false, true} {
-			if isolated && language == "node" {
-				continue // TestRunExtensionInitRejectsIsolatedNode
+			if isolated && language == "ts2go" {
+				continue
 			}
 			name := language + "-fixture"
 			if isolated {

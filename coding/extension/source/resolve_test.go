@@ -71,9 +71,10 @@ func TestResolveConventionalForms(t *testing.T) {
 			},
 		},
 		{
-			name: "node factory stays isolated", language: "node", form: Factory,
+			name: "ts2go factory", language: "ts2go", form: Factory,
 			prepare: func(t *testing.T, root string) string {
-				writeSourceTestFile(t, filepath.Join(root, "index.js"), "export default function extension(pi) {}\n")
+				writeSourceTestFile(t, filepath.Join(root, "ts2go.json"), `{"entry":"index.ts"}`)
+				writeSourceTestFile(t, filepath.Join(root, "index.ts"), "export default function extension(pi) {}\n")
 				return root
 			},
 		},
@@ -165,8 +166,9 @@ func TestResolveRejectsAmbiguousAndNonstandardFactories(t *testing.T) {
 			},
 		},
 		{
-			name: "node multiple package entries", want: "resolves to 2 entrypoints",
+			name: "ts2go multiple package entries", want: "resolves to 2 entrypoints",
 			prepare: func(t *testing.T, root string) {
+				writeSourceTestFile(t, filepath.Join(root, "ts2go.json"), `{"entry":"index.ts"}`)
 				writeSourceTestFile(t, filepath.Join(root, "package.json"), `{"pi":{"extensions":["one.js","two.js"]}}`)
 				writeSourceTestFile(t, filepath.Join(root, "one.js"), "export default function one(pi) {}\n")
 				writeSourceTestFile(t, filepath.Join(root, "two.js"), "export default function two(pi) {}\n")
@@ -270,6 +272,7 @@ func TestResolveNodeEntriesWithoutLiteralExportDefault(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
+			writeSourceTestFile(t, filepath.Join(root, "ts2go.json"), `{"entry":"index.ts"}`)
 			if tc.manifest != "" {
 				writeSourceTestFile(t, filepath.Join(root, "package.json"), tc.manifest)
 			}
@@ -279,8 +282,8 @@ func TestResolveNodeEntriesWithoutLiteralExportDefault(t *testing.T) {
 				t.Fatalf("Resolve: %v", err)
 			}
 			want := tc.file
-			if def.Language != "node" || def.Form != Factory || def.Entrypoint != filepath.Join(root, want) {
-				t.Fatalf("Resolve = %+v, want node factory at %s", def, want)
+			if def.Language != "ts2go" || def.Form != Factory || def.Entrypoint != filepath.Join(root, want) {
+				t.Fatalf("Resolve = %+v, want ts2go factory at %s", def, want)
 			}
 		})
 	}
@@ -313,6 +316,7 @@ func TestResolveNodeManifestDirectoryEntries(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
+			writeSourceTestFile(t, filepath.Join(root, "ts2go.json"), `{"entry":"index.ts"}`)
 			writeSourceTestFile(t, filepath.Join(root, "package.json"), `{"pi":{"extensions":["./dist"]}}`)
 			writeSourceTestFile(t, filepath.Join(root, "index.js"), "export default function root(pi) {}\n")
 			for name, content := range tc.files {
@@ -370,6 +374,7 @@ func TestResolveNodeDirectoryEntryImportsAsJiti(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
+			writeSourceTestFile(t, filepath.Join(root, "ts2go.json"), `{"entry":"index.ts"}`)
 			writeSourceTestFile(t, filepath.Join(root, "package.json"), `{"pi":{"extensions":["./"]}}`)
 			for name, content := range tc.files {
 				writeSourceTestFile(t, filepath.Join(root, filepath.FromSlash(name)), content)
@@ -533,5 +538,52 @@ func TestResolveFileWithoutLoaderMatchesNode(t *testing.T) {
 	}
 	if want := `Unknown file extension ".tgz" for ` + real; err.Error() != want {
 		t.Fatalf("error = %q, want %q", err.Error(), want)
+	}
+}
+
+func TestResolveTs2goDirectoryAndDirectSource(t *testing.T) {
+	root := t.TempDir()
+	writeSourceTestFile(t, filepath.Join(root, "ts2go.json"), `{"entry":"index.ts"}`)
+	writeSourceTestFile(t, filepath.Join(root, "index.ts"), "export default function extension(pi) {}\n")
+	writeSourceTestFile(t, filepath.Join(root, "package.json"), `{"name":"review"}`)
+
+	for _, input := range []string{root, filepath.Join(root, "index.ts")} {
+		definition, err := Resolve(input)
+		if err != nil {
+			t.Fatalf("Resolve(%s): %v", input, err)
+		}
+		if definition.Language != "ts2go" || definition.Form != Factory || definition.Root != root {
+			t.Fatalf("Resolve(%s) = %+v, want ts2go factory rooted at %s", input, definition, root)
+		}
+	}
+}
+
+func TestResolveAcceptsPlainTypeScriptWithoutTs2goConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name, file string
+	}{
+		{name: "directory", file: ""},
+		{name: "direct file", file: "index.ts"},
+		{name: "direct js", file: "index.js"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			entry := tc.file
+			if entry == "" {
+				entry = "index.ts"
+			}
+			writeSourceTestFile(t, filepath.Join(root, entry), "export default function extension(pi) {}\n")
+			input := root
+			if tc.file != "" {
+				input = filepath.Join(root, tc.file)
+			}
+			definition, err := Resolve(input)
+			if err != nil {
+				t.Fatalf("Resolve(%s): %v", input, err)
+			}
+			if definition.Language != "ts2go" || definition.Form != Factory || definition.Root != root {
+				t.Fatalf("Resolve(%s) = %#v, want a ts2go factory rooted at %s", input, definition, root)
+			}
+		})
 	}
 }

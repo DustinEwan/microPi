@@ -134,14 +134,10 @@ func nodeLauncherEntry(binPath string) (string, bool) {
 }
 
 func usesNodeRuntime(binPath, runtimeLanguage string) bool {
-	if runtimeLanguage == "node" {
-		return true
-	}
-	if _, ok := nodeLauncherEntry(binPath); ok {
-		return true
-	}
-	_, ok := nodePackedLauncherManifest(binPath)
-	return ok
+	// Node sidecar removed: even cached Node artifacts must not launch Node.
+	_ = binPath
+	_ = runtimeLanguage
+	return false
 }
 
 func minimumNodeRuntimeDisplay() string {

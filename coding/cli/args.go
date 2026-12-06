@@ -466,7 +466,7 @@ const pigCommands = `µPi / PiG Commands:
   upi logout [provider]         Sign out of a provider
   upi piglet <command>          List, show, validate, and build Piglets (run without arguments for usage)
   upi package <command>         List, validate, and publish Packages
-  upi extension init <path>     Create a Go, Python, Rust, or Lisp extension
+  upi extension init <path>     Create a Go, Python, Rust, Lisp, or ts2go extension
   upi extension upgrade         Rewrite Go extensions written for an older SDK
   upi reload                    Stage the extension SDKs and drop builds an older SDK produced
   upi setup [go|container]      Show or install the toolchains that extensions and Piglet builds use

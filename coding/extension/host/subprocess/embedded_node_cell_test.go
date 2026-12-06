@@ -100,7 +100,10 @@ func TestHost_LoadEmbeddedNodeCellWithoutNodeReportsStockError(t *testing.T) {
 	if !ok {
 		t.Fatalf("error %T %v is not an ExtensionLoadError", errs[0], errs[0])
 	}
-	want := "TypeScript extensions need Node.js 22.13 or newer; node was not found on PATH"
+	// The Node sidecar is gone: the cell's TypeScript source compiles through
+	// ts2go, so with an empty PATH the build fails on the missing Go toolchain
+	// before any runtime is consulted.
+	want := "go is not on PATH"
 	if loadErr.Name != "greeter" || !strings.Contains(loadErr.Error(), want) || filepath.Base(loadErr.Path) != "greeter" {
 		t.Fatalf("load error = name %q path %q: %v; want greeter and %q", loadErr.Name, loadErr.Path, loadErr, want)
 	}

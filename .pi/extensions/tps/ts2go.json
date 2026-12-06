@@ -1,0 +1,19 @@
+{
+  "entry": "index.ts",
+  "include": [
+    "host.ts",
+    "index.ts"
+  ],
+  "outDir": "generated",
+  "module": "example.com/pig/ts2go/dev-tps",
+  "strict": true,
+  "library": true,
+  "package": "generated",
+  "hostImport": "github.com/MichaelKinsy/PiG/lib/ts2goext",
+  "hostPackage": "ts2goext",
+  "hostABI": "micropi/v1",
+  "events": {
+    "agent_start": "AgentStart",
+    "agent_end": "AgentEnd"
+  }
+}

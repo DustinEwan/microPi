@@ -41,7 +41,7 @@ type scaffoldFile struct {
 	mode os.FileMode
 }
 
-var initLanguages = []string{"go", "python", "rust", "lisp", "node"}
+var initLanguages = []string{"go", "python", "rust", "lisp", "ts2go"}
 
 // runExtensionInit scaffolds a minimal, self-contained extension whose
 // versioned SDK dependency is resolved by Pig to the staged copy under the
@@ -70,7 +70,7 @@ func runExtensionInit(args []string) int {
 	case "common-lisp":
 		opts.lang = "lisp"
 	case "typescript", "ts", "javascript", "js":
-		opts.lang = "node"
+		opts.lang = "ts2go"
 	}
 	if !isInitLanguage(opts.lang) {
 		return printExtensionInitReport(extensionInitReport{Language: opts.lang, Error: fmt.Sprintf("unsupported --lang %q; supported: %s", opts.lang, strings.Join(initLanguages, ", "))}, opts.jsonOutput)
@@ -78,8 +78,8 @@ func runExtensionInit(args []string) int {
 	if opts.login && opts.lang != "go" {
 		return printExtensionInitReport(extensionInitReport{Language: opts.lang, Error: "--login currently supports --lang go only"}, opts.jsonOutput)
 	}
-	if opts.isolated && opts.lang == "node" {
-		return printExtensionInitReport(extensionInitReport{Language: opts.lang, Error: "--isolated is not available for --lang node: Node has no SDK, so an exact standalone Node script would be a native executable that speaks the wire itself; scaffold the default-export factory instead"}, opts.jsonOutput)
+	if opts.isolated && opts.lang == "ts2go" {
+		return printExtensionInitReport(extensionInitReport{Language: opts.lang, Error: "--isolated is not available for --lang ts2go: scaffold the generated factory instead"}, opts.jsonOutput)
 	}
 	if opts.login && opts.isolated {
 		return printExtensionInitReport(extensionInitReport{Language: opts.lang, Error: "--login requires the conventional Go factory form"}, opts.jsonOutput)
@@ -104,7 +104,7 @@ func runExtensionInit(args []string) int {
 	// ready even when no interactive session has run under this config root.
 	// Node has no SDK package: the runtime supplies Pi's API module.
 	var sdkDir string
-	if opts.lang != "node" {
+	if opts.lang != "ts2go" {
 		configRoot := codingagent.ConfigRoot()
 		if err := pigsdk.EnsureSyncedLang(configRoot, opts.lang); err != nil {
 			return printExtensionInitReport(extensionInitReport{Name: name, Path: root, Language: opts.lang, Error: fmt.Sprintf("stage %s SDK: %v", opts.lang, err)}, opts.jsonOutput)
@@ -191,6 +191,12 @@ func scaffoldFiles(lang, name, dirBase, sdkDir string, isolated, login bool) []s
 		return []scaffoldFile{
 			{rel: "package.json", body: nodePackageTemplate(name)},
 			{rel: "index.ts", body: nodeFactoryTemplate(name)},
+		}
+	case "ts2go":
+		return []scaffoldFile{
+			{rel: "host.ts", body: ts2goHostTemplate()},
+			{rel: "index.ts", body: ts2goFactoryTemplate(name)},
+			{rel: "ts2go.json", body: ts2goConfigTemplate(name)},
 		}
 	case "lisp":
 		return []scaffoldFile{
@@ -536,6 +542,43 @@ func lispStandaloneTemplate(name string) string {
 `, name, strings.ReplaceAll(name, "-", "_"))
 }
 
+// ── ts2go templates ──────────────────────────────────────────────────────────
+
+func ts2goHostTemplate() string {
+	return `declare function __ts2goHost_registerCommand(name: string, description: string): void;
+declare function __ts2goHost_notify(message: string, kind: string): void;
+declare function __ts2goHost_commandArgs(): string;
+`
+}
+
+func ts2goFactoryTemplate(name string) string {
+	return fmt.Sprintf(`export function Register(): void {
+  __ts2goHost_registerCommand(%[1]q, "Say hello from the %[1]s extension.");
+}
+
+export function Command(): void {
+  __ts2goHost_notify("hello from %[1]s: " + __ts2goHost_commandArgs(), "info");
+}
+`, name)
+}
+
+func ts2goConfigTemplate(name string) string {
+	return fmt.Sprintf(`{
+  "entry": "index.ts",
+  "include": ["host.ts", "index.ts"],
+  "outDir": "generated",
+  "module": "example.com/pig/extensions/%[1]s",
+  "strict": true,
+  "library": true,
+  "package": "generated",
+  "hostImport": "github.com/MichaelKinsy/PiG/lib/ts2goext",
+  "hostPackage": "ts2goext",
+  "hostABI": "micropi/v1",
+  "commands": {%[2]q: "Command"}
+}
+`, name, name)
+}
+
 // ── Node templates ───────────────────────────────────────────────────────────
 
 func nodePackageTemplate(name string) string {
@@ -630,16 +673,16 @@ func printExtensionInitReport(report extensionInitReport, jsonOut bool) int {
 }
 
 func printExtensionInitHelp() {
-	fmt.Print("Usage:\n  pig extension init <path> [--name <name>] [--lang go|python|rust|lisp|node] [--login] [--isolated] [--force] [--json]\n\n" +
+	fmt.Print("Usage:\n  pig extension init <path> [--name <name>] [--lang go|python|rust|lisp|ts2go] [--login] [--isolated] [--force] [--json]\n\n" +
 		"Scaffold a new extension whose versioned SDK dependency PiG resolves to its\n" +
 		"staged copy, so it builds with no PiG source checkout or committed SDK path.\n" +
-		"Go builds fully offline; Python needs python3; Lisp needs SBCL 2.6.9; Node needs only Node (its Pi API module is supplied by PiG); Rust needs cargo (and crates.io\n" +
+		"Go builds fully offline; Python needs python3; Lisp needs SBCL 2.6.9; ts2go needs only Go and the ts2go compiler; Rust needs cargo (and crates.io\n" +
 		"on a cold cache for transitive dependencies).\n\n" +
 		"Options:\n" +
 		"  --name <name>   Extension name; it must match the sanitized directory base name.\n" +
-		"  --lang <lang>   Language to scaffold: go (default), python, rust, lisp, or node (a TypeScript factory).\n" +
+		"  --lang <lang>   Language to scaffold: go (default), python, rust, lisp, or ts2go (a TypeScript factory).\n" +
 		"  --login         Scaffold a conventional Go login factory with standard PiG art.\n" +
-		"  --isolated      Generate an exact standalone instead of a factory (not available for node).\n" +
+		"  --isolated      Generate an exact standalone instead of a factory (not available for ts2go).\n" +
 		"  --force, -f     Overwrite existing files.\n" +
 		"  --json          Machine-readable output.\n")
 }

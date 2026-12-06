@@ -20,6 +20,23 @@ import (
 	"github.com/MichaelKinsy/PiG/internal/testenv"
 )
 
+func TestBuilder_DetectBuildTypeTs2go(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ts2go.json"), []byte(`{"entry":"index.ts"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.ts"), []byte("export default function() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := detectBuildType(dir)
+	if err != nil {
+		t.Fatalf("detectBuildType: %v", err)
+	}
+	if got != "ts2go" {
+		t.Fatalf("detectBuildType = %q, want ts2go", got)
+	}
+}
+
 func TestCargoBuildTargetDirectoryHonorsAbsoluteAndRelativeOverrides(t *testing.T) {
 	workingDirectory := t.TempDir()
 	absolute := filepath.Join(t.TempDir(), "cargo-target")
@@ -504,21 +521,21 @@ func TestBuilder_DetectBuildType(t *testing.T) {
 	_ = os.WriteFile(tsFile, []byte("export default 1\n"), 0o644)
 	typ, err = detectBuildType(tsFile)
 	if err != nil {
-		t.Fatalf("detect node file: %v", err)
+		t.Fatalf("detect TypeScript file: %v", err)
 	}
-	if typ != "node" {
-		t.Errorf("type = %q, want node", typ)
+	if typ != "ts2go" {
+		t.Errorf("type = %q, want ts2go", typ)
 	}
 
-	// Node directory.
+	// TypeScript package directory.
 	nodeDir := t.TempDir()
 	_ = os.WriteFile(filepath.Join(nodeDir, "index.ts"), []byte("export default 1\n"), 0o644)
 	typ, err = detectBuildType(nodeDir)
 	if err != nil {
-		t.Fatalf("detect node dir: %v", err)
+		t.Fatalf("detect TypeScript dir: %v", err)
 	}
-	if typ != "node" {
-		t.Errorf("type = %q, want node", typ)
+	if typ != "ts2go" {
+		t.Errorf("type = %q, want ts2go", typ)
 	}
 
 	// Unknown directory.

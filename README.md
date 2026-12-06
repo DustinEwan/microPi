@@ -34,8 +34,8 @@ runtime to install. Explore the architecture and live feature walkthrough on the
 | 🌐 **Remote work** | Extensions that replace the tools with plain ones | `/remote host:folder`: read, edit, write and bash over ssh with every feature above |
 | 📏 **Cut-off answers** | An answer cut off at the output limit ends the run | The model is told and goes on, thinking one level less |
 
-Everything is on by default. Pi's skills, settings, sessions and TypeScript extensions work as they are (extensions
-through a Node.js sidecar, see [Extensions](#extensions)); µPi keeps its own in `~/.micropi`.
+Everything is on by default. Pi's skills, settings and sessions work as they are; TypeScript extensions compile to native
+binaries with [ts2go](#extensions) instead of a Node sidecar. µPi keeps its own files in `~/.micropi`.
 
 ## Benchmarks
 
@@ -130,7 +130,7 @@ git clone https://github.com/Code000-211/microPi.git && cd microPi
 ```
 
 ```bash
-CGO_ENABLED=0 go build -trimpath -o upi ./cmd/upi && ./upi --version
+CGO_ENABLED=0 go build -trimpath -tags pig_strip_node_extensions -o upi ./cmd/upi && ./upi --version
 ```
 
 The release executables are built the same way for each platform (`GOOS`/`GOARCH`), see
@@ -149,10 +149,10 @@ stays on the `pi-bolt` branch. 0.2 replaces it on the default branch, `PiG`.
 
 ### Extensions
 
-- **TypeScript extensions** written for Pi load as they are. PiG runs them in a Node.js process beside it (Node 22.13
-  or later on the `PATH`). That costs: with ten trivial extensions, a start takes about Pi's time (511 ms against
-  Pi's 477 ms), and each turn about 11 ms more than in Pi, where an extension is a function call in the same process.
-  The first start on a new home folder unpacks the Node side once next to the `upi` executable.
+- **TypeScript extensions** compile with [ts2go](https://github.com/dusti/ts2go) when their directory contains a
+  `ts2go.json`. The result is an ordinary native extension binary: no Node runtime, sidecar process, or first-start
+  unpack. A TypeScript/JavaScript extension without `ts2go.json` is rejected with instructions to add one.
+  `upi extension init --lang typescript` scaffolds the required files.
 - **Go extensions** (`upi extension init`, PiG's Go SDK) run without Node, and can be compiled into one executable
   with them (a Piglet, `upi piglet`). The most used extensions are being ported to Go for that reason.
 - µPi's own features are not extensions: they cost nothing when they are not used.
@@ -491,7 +491,6 @@ Everything above is on by default.
 | `PI_CHECKS_CARGO_TARGET` | `shared` to let the background `cargo check` use the project's `target/` |
 | `HCC_AMDGPU_TARGET`, `HIP_OFFLOAD_ARCH` | GPU target for HIP diagnostics (default `gfx1100`) |
 | `PI_RADISA`, `PI_RADISA_TIMEOUT`, `PI_RADISA_JOBS`, `RADISA_COMPILE_COMMANDS` | The RDNA4 check (above) |
-| `UPI_NODE_RUNTIME_SHARED=off` | Keep the extensions' Node side in the home folder instead of next to `upi` |
 | `MICROPI_USE_PI_DIRS=1` | Use Pi's `~/.pi` folders instead of `~/.micropi` |
 | `app.jobs.hub` keybinding | Opens the job & subagent hub (default `alt+j`) |
 

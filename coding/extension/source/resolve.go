@@ -85,7 +85,7 @@ func Resolve(input string) (Definition, error) {
 		}
 	}
 	if len(languages) == 0 {
-		return Definition{}, fmt.Errorf("extension %s has no recognized factory or standalone source; use func Extension() *sdk.Extension, pub fn new_extension() -> Extension, def new_extension() -> Extension, (defun new-extension () ...) or (pig:define-extension ...), a Node default export, or an exact executable", absolute)
+		return Definition{}, fmt.Errorf("extension %s has no recognized factory or standalone source; use func Extension() *sdk.Extension, pub fn new_extension() -> Extension, def new_extension() -> Extension, (defun new-extension () ...) or (pig:define-extension ...), a ts2go.json with a TypeScript entrypoint, or an exact executable", absolute)
 	}
 	if len(languages) > 1 {
 		return Definition{}, fmt.Errorf("extension %s contains multiple extension languages %v; select one exact language root", absolute, languages)
@@ -98,7 +98,10 @@ func Resolve(input string) (Definition, error) {
 	case "python":
 		return resolvePython(absolute)
 	case "node":
-		return resolveNode(absolute)
+		// Plain Pi packages are compiled by ts2go; the Node sidecar is gone.
+		return resolveTs2go(absolute)
+	case "ts2go":
+		return resolveTs2go(absolute)
 	default:
 		if languages[0] == "lisp" && lisp.root != nil {
 			return lisp.root(absolute)
@@ -117,10 +120,7 @@ func resolveFile(path string, info os.FileInfo) (Definition, error) {
 		if executableMode(info) && strings.HasPrefix(string(data), "#!") {
 			return Definition{Language: "node", Form: Standalone, Root: filepath.Dir(path), Entrypoint: path}, nil
 		}
-		// Like upstream loader.ts, the module's default export is checked when
-		// the Node runtime imports it, not by scanning its text: bundles export
-		// `export { x as default }` and CommonJS modules assign module.exports.
-		return Definition{Language: "node", Form: Factory, Root: filepath.Dir(path), Entrypoint: path}, nil
+		return Definition{Language: "ts2go", Form: Factory, Root: filepath.Dir(path), Entrypoint: path}, nil
 	}
 	if ext == ".py" {
 		data, err := os.ReadFile(path)
@@ -176,6 +176,11 @@ func detectLanguages(root string) []string {
 	}
 	if exists(filepath.Join(root, "pyproject.toml")) {
 		languages = append(languages, "python")
+	}
+	// ts2go.json wins over package.json and loose JS/TS: those sources are
+	// compiled by ts2go, not loaded by a Node sidecar.
+	if exists(filepath.Join(root, "ts2go.json")) {
+		return []string{"ts2go"}
 	}
 	if exists(filepath.Join(root, "package.json")) {
 		languages = append(languages, "node")
@@ -659,16 +664,18 @@ func resolvePython(root string) (Definition, error) {
 	return Definition{}, fmt.Errorf("Python extension %s has no def new_extension() factory or executable main.py standalone", root)
 }
 
-func resolveNode(root string) (Definition, error) {
+// resolveTs2go resolves a directory with a ts2go.json. The builder compiles
+// the directory with ts2go into a native extension binary, so the host treats
+// it as a factory rooted at the directory (not at the selected entry file).
+func resolveTs2go(root string) (Definition, error) {
 	entries, err := nodeEntrypoints(root)
 	if err != nil {
 		return Definition{}, err
 	}
 	if len(entries) != 1 {
-		return Definition{}, fmt.Errorf("Node extension %s resolves to %d entrypoints; select one exact Pi-compatible default export", root, len(entries))
+		return Definition{}, fmt.Errorf("ts2go extension %s resolves to %d entrypoints; select one exact TypeScript entrypoint", root, len(entries))
 	}
-	// The Node runtime checks the default export on import, as upstream does.
-	return Definition{Language: "node", Form: Factory, Root: root, Entrypoint: entries[0]}, nil
+	return Definition{Language: "ts2go", Form: Factory, Root: root, Entrypoint: entries[0]}, nil
 }
 
 func nodeEntrypoints(root string) ([]string, error) {

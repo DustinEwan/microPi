@@ -96,6 +96,34 @@ func TestPlanCellsKeepsNodeGroupAcrossInterleavedIsolatedCell(t *testing.T) {
 	}
 }
 
+// ts2go builds into a native binary: even a factory-shaped config stays in an
+// isolated cell and never enters the Node cell.
+func TestPlanCellsDoesNotPackTs2goAsNode(t *testing.T) {
+	cfg := ExtConfig{
+		Name:            "ts2go",
+		Enabled:         true,
+		Source:          "/tmp/ts2go",
+		RuntimeKind:     "subprocess",
+		RuntimeLanguage: "ts2go",
+		SDKName:         "micropi/ts2go",
+		Isolation:       "isolated",
+		EntrypointKind:  "factory",
+	}
+	cells := PlanCells([]ExtConfig{cfg, packableNodeConfig("node-a", "hn")}, nil)
+	if len(cells) != 2 {
+		t.Fatalf("cells = %+v, want one ts2go and one Node cell", cells)
+	}
+	for _, cell := range cells {
+		if cell.Extensions[0].Name == "ts2go" {
+			if cell.Strategy != CellStrategyIsolated || cell.Language != "ts2go" {
+				t.Fatalf("ts2go cell = %+v, want isolated", cell)
+			}
+			return
+		}
+	}
+	t.Fatalf("no ts2go cell in %+v", cells)
+}
+
 func TestPlanCellsDoesNotPackNonFactoryOrStrictIsolation(t *testing.T) {
 	factory := packableConfig("factory", "hf")
 	strict := packableConfig("strict", "hs")

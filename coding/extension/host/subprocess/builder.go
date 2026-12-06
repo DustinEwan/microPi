@@ -137,12 +137,6 @@ func (b *Builder) BuildContext(ctx context.Context, name, srcDir string) (*Build
 	if err != nil {
 		return nil, err
 	}
-	if buildType == "node" {
-		// pig additive (D92): a Piglet that strips node-extensions reports it before any cache work.
-		if err := nodeRuntimeUnavailable(); err != nil {
-			return nil, err
-		}
-	}
 	// reuseOnly returns a published entry, or nil without building or waiting.
 	build := func(reuseOnly bool) (*BuildResult, error) {
 		stagedSDK, err := b.resolveStagedSDK(srcDir, buildType)
@@ -215,6 +209,10 @@ func (b *Builder) BuildContext(ctx context.Context, name, srcDir string) (*Build
 				if err := buildNode(ctx, b.cacheDir, srcDir, out); err != nil {
 					return "", fmt.Errorf("node launcher: %w", err)
 				}
+			case "ts2go":
+				if err := buildTs2go(ctx, b.cacheDir, srcDir, out, name); err != nil {
+					return "", err
+				}
 			}
 			// The compiler read the sources after the hash, past the wait for a peer's build and through its own compile. A
 			// source edited since is compiled into an artifact its digest does not describe, which the cache would serve for
@@ -277,7 +275,7 @@ func (b *Builder) needsStagedSDK(srcDir, buildType string) bool {
 func detectBuildType(src string) (string, error) {
 	if info, err := os.Stat(src); err == nil && !info.IsDir() {
 		if isNodeSourcePath(src) {
-			return "node", nil
+			return "ts2go", nil
 		}
 		return "", fmt.Errorf("cannot detect build type in %s: unsupported source file", src)
 	}
@@ -286,6 +284,12 @@ func detectBuildType(src string) (string, error) {
 	}
 	if _, err := os.Stat(filepath.Join(src, "Cargo.toml")); err == nil {
 		return "rust", nil
+	}
+	if _, err := os.Stat(filepath.Join(src, "ts2go.json")); err == nil {
+		return "ts2go", nil
+	}
+	if _, err := os.Stat(filepath.Join(src, "index.ts")); err == nil {
+		return "ts2go", nil
 	}
 	if hasNodeSource(src) {
 		return "node", nil
@@ -353,6 +357,8 @@ func hashSourceDirStamped(src, buildType string) (digest, stamp string, err erro
 	case "rust":
 		exts = []string{".rs", ".toml", ".lock"}
 	case "node":
+		exts = []string{".ts", ".js", ".mjs", ".cjs", ".json"}
+	case "ts2go":
 		exts = []string{".ts", ".js", ".mjs", ".cjs", ".json"}
 	case "lisp":
 		exts = []string{".lisp", ".asd"}
@@ -850,6 +856,9 @@ func ensureBuildToolchain(ctx context.Context, buildType string) error {
 		}
 		_, err := ensureNodeRuntime(ctx)
 		return err
+	}
+	if buildType == "ts2go" {
+		return nil // the embedded compiler and Go toolchain are prepared by buildTs2go
 	}
 	return missingCompiler(buildType)
 }

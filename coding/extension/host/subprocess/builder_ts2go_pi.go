@@ -1,0 +1,1422 @@
+package subprocess
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// piAPIShim is prepended to staged sources. It declares only generic JS/TS
+// semantics and calls host functions implemented by lib/ts2goext; no source
+// extension imports a microPi package.
+const piAPIShim = `// Synthesized bridge for ordinary Pi extensions.
+declare function __ts2goHost_registerCommand(name: string, description: string): void;
+declare function __ts2goHost_registerCommandHandler(name: string, handler: () => void): void;
+declare function __ts2goHost_registerToolJSON(name: string, description: string, schema: string): void;
+declare function __ts2goHost_registerToolHandler(name: string, handler: () => void): void;
+declare function __ts2goHost_toolArgs(): string;
+declare function __ts2goHost_setToolResult(result: string): void;
+declare function __ts2goHost_onEvent(name: string): void;
+declare function __ts2goHost_registerEventHandler(name: string, handler: () => void): void;
+declare function __ts2goHost_notify(message: string, kind: string): void;
+declare function __ts2goHost_commandArgs(): string;
+declare function __ts2goHost_commandName(): string;
+declare function __ts2goHost_eventName(): string;
+declare function __ts2goHost_dispatchCommand(): void;
+declare function __ts2goHost_dispatchEvent(): void;
+declare function __ts2goHost_setWidget(key: string, lines: string): void;
+declare function __ts2goHost_setSessionName(name: string): void;
+declare function __ts2goHost_getSessionName(): string;
+declare function __ts2goHost_confirm(title: string, message: string): boolean;
+declare function __ts2goHost_customTui(): number;
+declare function __ts2goHost_hasUI(): boolean;
+declare function __ts2goHost_cwd(): string;
+declare function __ts2goHost_sessionDir(): string;
+declare function __ts2goHost_sessionEntries(): string;
+declare function __ts2goHost_now(): number;
+declare function __ts2goHost_performanceNow(): number;
+declare function __ts2goHost_agentElapsedMs(): number;
+declare function __ts2goHost_agentUsage(): string;
+declare function __ts2goHost_exec(command: string, args: string): string;
+declare function __ts2goHost_execJSON(command: string, args: string): string;
+declare function __ts2goHost_fetchText(url: string): string;
+declare function __ts2goHost_readFile(path: string): string;
+declare function __ts2goHost_writeFile(path: string, content: string): void;
+declare function __ts2goHost_fileExists(path: string): boolean;
+declare function __ts2goHost_basename(path: string): string;
+declare function __ts2goHost_join(a: string, b: string): string;
+declare function __ts2goHost_pathResolve(base: string, path: string): string;
+declare function __ts2goHost_pathIsAbsolute(path: string): boolean;
+declare function __ts2goHost_homedir(): string;
+declare function __ts2goHost_decodeBase64(text: string): string;
+declare function __ts2goHost_processPlatform(): string;
+declare function __ts2goHost_promptCapture(): string;
+declare function __ts2goHost_currentUserText(): string;
+declare function __ts2goHost_promptMatch(text: string): string;
+declare function __ts2goHost_sendUserMessage(content: string, deliverAs: string): void;
+declare function __ts2goHost_switchSessionAndSend(path: string, customType: string, content: string, display: string): boolean;
+declare const performance: { now(): number };
+class __pi_Schema {
+  Object(x: any): any { return x; }
+  String(x?: any): any { return { type: "string", description: x && x.description ? x.description : "" }; }
+}
+const __pi_schema: any = new __pi_Schema();
+function __pi_fg(color: string, text: string): string { return text; }
+function __pi_Text(...args: any[]): any { return null; }
+function __pi_Container(...args: any[]): any { return null; }
+function __pi_DynamicBorder(...args: any[]): any { return null; }
+
+class __pi_Set<T> {
+  private items: T[] = [];
+  private cursor = 0;
+  next(): { value: T; done: boolean } { return { value: this.items[this.cursor++], done: this.cursor > this.items.length }; }
+  add(value: T): this { if (this.items.indexOf(value) < 0) this.items.push(value); return this; }
+  has(value: T): boolean { return this.items.indexOf(value) >= 0; }
+  delete(value: T): boolean { const i = this.items.indexOf(value); if (i < 0) return false; this.items.splice(i, 1); return true; }
+  clear(): void { this.items.length = 0; }
+  values(): T[] { return this.items; }
+}
+type __pi_SDKBaseValue = {
+  render(width: number): string[];
+  handleInput(data: string): void;
+  invalidate(): void;
+  dispose(): void;
+  addChild(child: any): void;
+  toString(): string;
+  getText(): string;
+  setText(text: string): void;
+  requestRender(): void;
+};
+function __pi_sdkBase(): __pi_SDKBaseValue {
+  return {
+    render: (width: number): string[] => [],
+    handleInput: (data: string): void => {},
+    invalidate: (): void => {},
+    dispose: (): void => {},
+    addChild: (child: any): void => {},
+    toString: (): string => "",
+    getText: (): string => "",
+    setText: (text: string): void => {},
+    requestRender: (): void => {},
+  };
+}
+function __pi_newSDKBase(...args: any[]): __pi_SDKBaseValue { return __pi_sdkBase(); }
+declare function __ts2goHost_objectAssign(target: any, source: any): any;
+function __pi_spread(value: any): any { const target: any = {}; __ts2goHost_objectAssign(target, value); return target; }
+function __pi_spreadInto(target: any, ...sources: any[]): any { const merged: any = {}; for (const source of sources) __ts2goHost_objectAssign(merged, source); __ts2goHost_objectAssign(merged, target); __ts2goHost_objectAssign(target, merged); return target; }
+type __PiAPI = Pi;
+type __PiContext = Context;
+type CommandOptions = { description: string; getArgumentCompletions?: (prefix: string) => any; handler: (args: string, ctx: Context) => void };
+class __PiError {
+  constructor(message: string) {}
+}
+class SessionManager {
+  getCwd(): string { return __ts2goHost_cwd(); }
+  getSessionDir(): string { return __ts2goHost_sessionDir(); }
+  getEntries(): any[] { return JSON.parse(__ts2goHost_sessionEntries()); }
+  getLabel(id: string): string { return ""; }
+}
+class UI {
+  notify(message: string, kind: string): void { __ts2goHost_notify(message, kind); }
+  setSessionName(name: string): void { __ts2goHost_setSessionName(name); }
+  getSessionName(): string { return __ts2goHost_getSessionName(); }
+  elapsedMs(): number { return __ts2goHost_agentElapsedMs(); }
+  usage(): string { return __ts2goHost_agentUsage(); }
+  setWidget(key: string, lines: string[]): void { __ts2goHost_setWidget(key, lines.join("\n")); }
+  confirm(title: string, message: string): boolean { return __ts2goHost_confirm(title, message); }
+  select(title: string, items: string[]): string {
+    if (items.length === 0) return "";
+    const chosen = __ts2goHost_confirm(title, items.join("\n"));
+    return chosen ? items[0] : "";
+  }
+  custom(factory: (...args: any[]) => any, opts?: any): any { return __ts2goHost_customTui(); }
+}
+declare function __ts2goHost_getenv(name: string): string;
+declare function __ts2goHost_modelFind(provider: string, id: string): string;
+declare function __ts2goHost_modelStream(model: string, request: string, options: string): string;
+class ModelRegistry {
+  find(provider: string, id: string): any {
+    const raw = __ts2goHost_modelFind(provider, id);
+    return raw === "" ? undefined : JSON.parse(raw);
+  }
+  streamSimple(model: any, request: any, options?: any): any {
+    return JSON.parse(__ts2goHost_modelStream(JSON.stringify(model), JSON.stringify(request), JSON.stringify(options || {})));
+  }
+}
+class Context {
+  ui: UI;
+  sessionManager: SessionManager;
+  modelRegistry: ModelRegistry;
+  constructor() { this.ui = new UI(); this.sessionManager = new SessionManager(); this.modelRegistry = new ModelRegistry(); }
+  hasUI(): boolean { return __ts2goHost_hasUI(); }
+  cwd(): string { return __ts2goHost_cwd(); }
+}
+class Pi {
+  async exec(command: string, args: string[]): Promise<any> { return JSON.parse(__ts2goHost_execJSON(command, JSON.stringify(args))); }
+  sendUserMessage(content: string, options?: { deliverAs?: string }): void {
+    __ts2goHost_sendUserMessage(content, options && options.deliverAs ? options.deliverAs : "");
+  }
+  registerCommand(name: string, opts: CommandOptions): void {
+    __ts2goHost_registerCommand(name, opts.description);
+    const h = opts.handler;
+    __ts2goHost_registerCommandHandler(name, () => { h(__ts2goHost_commandArgs(), new Context()); });
+  }
+  registerTool(tool: { name?: string; description: string; parameters?: any; execute: (...args: any[]) => any }): void {
+    const name = tool.name;
+    if (!name) return;
+    __ts2goHost_registerToolJSON(name, tool.description, JSON.stringify(tool.parameters));
+    const execute = tool.execute;
+    __ts2goHost_registerToolHandler(name, () => { __ts2goHost_setToolResult(JSON.stringify(execute("", JSON.parse(__ts2goHost_toolArgs()), null, null, new Context()))); });
+  }
+  on(event: string, handler: (event: any, ctx: Context) => void): void {
+    __ts2goHost_onEvent(event);
+    const h = handler;
+    __ts2goHost_registerEventHandler(event, () => { h(event, new Context()); });
+  }
+}
+function __pi_register(extension: (pi: Pi) => void): void { extension(new Pi()); }
+`
+
+const piAPIWrapper = `
+export function Register(): void { __pi_register(__pi_extension); }
+export function Command(): void { __ts2goHost_dispatchCommand(); }
+export function Event(): void { __ts2goHost_dispatchEvent(); }
+`
+
+// Both npm scopes name the same host-provided SDK. Older published extensions
+// still import the original @mariozechner scope; map them to one stub module.
+var piLegacyScopes = map[string]string{
+	"@mariozechner/pi-coding-agent": "@earendil-works/pi-coding-agent",
+	"@mariozechner/pi-tui":          "@earendil-works/pi-tui",
+	"@mariozechner/pi-ai":           "@earendil-works/pi-ai",
+}
+
+func piCanonicalSpecifier(spec string) string {
+	if canonical, ok := piLegacyScopes[spec]; ok {
+		return canonical
+	}
+	return spec
+}
+
+func piAmbientSpecifiers() []string {
+	specs := make([]string, 0, len(piAmbientPackages)+len(piLegacyScopes))
+	for spec := range piAmbientPackages {
+		specs = append(specs, spec)
+	}
+	for spec := range piLegacyScopes {
+		specs = append(specs, spec)
+	}
+	sort.Strings(specs)
+	return specs
+}
+
+// Ambient stubs let published extensions type-check without node_modules.
+// Unknown value imports are deliberately not invented: ts2go reports them.
+var piAmbientPackages = map[string]string{
+	"@earendil-works/pi-coding-agent": "__pi_coding_agent.ts",
+	"@earendil-works/pi-tui":          "__pi_tui.ts",
+	"@earendil-works/pi-ai":           "__pi_ai.ts",
+	"@earendil-works/pi-ai/compat":    "__pi_ai_compat.ts",
+}
+
+var (
+	piTypeImport          = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+type[ \t]+\{([^}]*)\}[ \t]+from[ \t]+["']([^"']+)["'];?[ \t]*\r?\n?`)
+	piValueImport         = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+\{([^}]*)\}[ \t]+from[ \t]+["']([^"']+)["'];?[ \t]*\r?\n?`)
+	piDefaultImport       = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+([A-Za-z_$][\w$]*)[ \t]+from[ \t]+["']([^"']+)["'];?[ \t]*\r?\n?`)
+	piNamespaceImport     = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+\*[ \t]+as[ \t]+([A-Za-z_$][\w$]*)[ \t]+from[ \t]+["']([^"']+)["'];?[ \t]*\r?\n?`)
+	piDefaultExportFunc   = regexp.MustCompile(`(?m)^([ \t]*)export[ \t]+default[ \t]+((?:async[ \t]+)?function(?:[ \t]+[A-Za-z_$][\w$]*)?)`)
+	piDefaultExportParen  = regexp.MustCompile(`(?m)^([ \t]*)export[ \t]+default[ \t]+(\()`)
+	piDefaultExportIdent  = regexp.MustCompile(`([ \t]*)export[ \t]+default[ \t]+([A-Za-z_$][\w$]*)[ \t]*;?`)
+	piDefaultReExport     = regexp.MustCompile(`(?m)^[ \t]*export[ \t]*\{[ \t]*default[ \t]*\}[ \t]*from[ \t]*["']([^"']+)["'];?`)
+	piNamedExport         = regexp.MustCompile(`[ \t]*export[ \t]+\{([^}]*)\}[ \t]*;?[ \t]*\r?\n?`)
+	piLocalDefaultImport  = regexp.MustCompile(`(?m)^([ \t]*)import[ \t]+([A-Za-z_$][\w$]*)[ \t]+from[ \t]+["'](\.[^"']+)["'];?[ \t]*\r?\n?`)
+	piImportBinding       = regexp.MustCompile(`^\s*([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?\s*$`)
+	piHostDeclarationLine = regexp.MustCompile(`(?m)^declare function (__ts2goHost_\w+)\((.*)\):\s*([^;]+);\s*$`)
+	piToolExecuteMethod   = regexp.MustCompile(`(?m)^([ \t]*)async[ \t]+execute\(([^)]*)\)[ \t]*\{`)
+	piPerformanceCall     = regexp.MustCompile(`\bperformance\.now\(\)`)
+	piBufferFromBase64    = regexp.MustCompile(`Buffer\.from\(([^()]*),[ \t]*["']base64["']\)`)
+	piBufferFromUtf8      = regexp.MustCompile(`Buffer\.from\(([^()]*)(?:,[ \t]*["']utf-?8["'])?\)`)
+	piBufferToString      = regexp.MustCompile(`\.toString\(["']utf-?8["']\)`)
+	piUICustomGeneric     = regexp.MustCompile(`(\.ui\.custom)[ \t]*<[^<>]*>[ \t]*\(`)
+	piNewError            = regexp.MustCompile(`\bnew[ \t]+Error[ \t]*\(`)
+	piNodeModules         = map[string]string{
+		"node:fs":          "__pi_node_fs.ts",
+		"node:fs/promises": "__pi_node_fs_promises.ts",
+		"node:os":          "__pi_node_os.ts",
+		"node:path":        "__pi_node_path.ts",
+		"node:buffer":      "__pi_node_buffer.ts",
+	}
+	piNodeMembers = map[string][]string{
+		"node:fs":          {"existsSync", "readFileSync", "writeFileSync"},
+		"node:fs/promises": {"readFile", "writeFile"},
+		"node:os":          {"homedir"},
+		"node:path":        {"basename", "join", "resolve", "isAbsolute"},
+		"node:buffer":      {"toBase64"},
+	}
+)
+
+// piNamespaceValueNames maps imported Pi value names that ts2go treats as
+// ambient namespaces to local shim names. Member calls on the original names
+// are rejected even when a stub declares the member.
+var piNamespaceValueNames = map[string]string{
+	"Type":          "__pi_schema",
+	"Text":          "__pi_Text",
+	"Container":     "__pi_Container",
+	"DynamicBorder": "__pi_DynamicBorder",
+}
+
+// piIsAmbientSpecifier recognizes original Pi package names and the local
+// module paths produced by rewritePiImports.
+func piIsAmbientSpecifier(spec string) bool {
+	if _, ok := piAmbientPackages[piCanonicalSpecifier(spec)]; ok {
+		return true
+	}
+	spec = strings.TrimPrefix(spec, "./")
+	for _, target := range piAmbientPackages {
+		if spec == target {
+			return true
+		}
+	}
+	return false
+}
+
+// piImportedName returns the imported member and local binding of a named
+// import specifier, ignoring inline `type` specifiers.
+func piImportedName(part string) (imported, local string) {
+	part = strings.TrimSpace(part)
+	if part == "" || strings.HasPrefix(part, "type ") {
+		return "", ""
+	}
+	fields := strings.Fields(part)
+	imported = fields[0]
+	local = imported
+	if len(fields) >= 3 && fields[1] == "as" {
+		local = fields[2]
+	}
+	return imported, local
+}
+
+// rewritePiNamespaceBindings removes Pi value imports whose names collide with
+// ts2go's closed namespace registry and renames their local bindings to the
+// shim names declared in piAPIShim. Only staged sources are changed.
+func rewritePiNamespaceBindings(source string) string {
+	bindings := map[string]string{}
+	for _, match := range piValueImport.FindAllStringSubmatch(source, -1) {
+		spec := strings.Trim(match[2], `"'`)
+		if !piIsAmbientSpecifier(spec) {
+			continue
+		}
+		for _, part := range strings.Split(match[1], ",") {
+			part = strings.TrimSpace(strings.TrimPrefix(part, "type "))
+			imported, local := piImportedName(part)
+			if replacement, ok := piNamespaceValueNames[imported]; ok {
+				bindings[local] = replacement
+			}
+		}
+	}
+	source = piValueImport.ReplaceAllStringFunc(source, func(text string) string {
+		match := piValueImport.FindStringSubmatch(text)
+		spec := strings.Trim(match[2], `"'`)
+		if !piIsAmbientSpecifier(spec) {
+			return text
+		}
+		parts := strings.Split(match[1], ",")
+		kept := []string{}
+		for _, part := range parts {
+			imported, _ := piImportedName(part)
+			if _, sensitive := piNamespaceValueNames[imported]; !sensitive {
+				kept = append(kept, strings.TrimSpace(part))
+			}
+		}
+		if len(kept) == 0 {
+			return ""
+		}
+		return strings.Replace(text, match[1], strings.Join(kept, ", "), 1)
+	})
+	source = piDefaultImport.ReplaceAllStringFunc(source, func(text string) string {
+		match := piDefaultImport.FindStringSubmatch(text)
+		spec := strings.Trim(match[2], `"'`)
+		if !piIsAmbientSpecifier(spec) {
+			return text
+		}
+		if _, sensitive := piNamespaceValueNames[match[1]]; sensitive {
+			return ""
+		}
+		return text
+	})
+	for local, replacement := range bindings {
+		re := regexp.MustCompile(`\b` + regexp.QuoteMeta(local) + `\b`)
+		source = re.ReplaceAllString(source, replacement)
+	}
+	return source
+}
+
+// piRewriteThemeCalls replaces theme member calls with a plain function call:
+// ts2go only recognizes methods on locally declared classes, not object
+// literals or ambient declarations. A function keeps the argument list intact.
+// piRewriteThemeCalls replaces theme member calls with a plain function call:
+// ts2go only recognizes methods on locally declared classes, not object
+// literals or ambient declarations. A function keeps the argument list intact.
+// piObjectMethod matches an object-literal method declaration. ts2go only
+// accepts shorthand and property assignments, so published extensions that use
+// method syntax are lowered to an equivalent arrow property.
+var piObjectMethod = regexp.MustCompile(`(?m)^([ \t]*)(?:async[ \t]+)?([A-Za-z_$][\w$]*)[ \t]*\(([^()]*)\)[ \t]*\{`)
+
+// rewritePiObjectMethods lowers object-literal methods only: the zero-indent
+// form is a class or function declaration and must stay untouched.
+func rewritePiObjectMethods(source string) string {
+	return piObjectMethod.ReplaceAllStringFunc(source, func(text string) string {
+		match := piObjectMethod.FindStringSubmatch(text)
+		if match == nil || strings.TrimSpace(match[1]) == "" {
+			return text
+		}
+		return match[1] + match[2] + ": function(" + match[3] + ") {"
+	})
+}
+
+// piClassDeclaration matches locally declared classes that extend a value
+// imported from an SDK package. ts2go rejects heritage clauses, so these are
+// lowered to a local class with a synthesized base value.
+var piClassDeclaration = regexp.MustCompile(`(?m)^([ \t]*)(export[ \t]+)?(?:abstract[ \t]+)?class[ \t]+([A-Za-z_$][\w$]*)[ \t]+extends[ \t]+([A-Za-z_$][\w$]*)[ \t]*\{`)
+
+// rewritePiSDKSubclasses lowers `class Local extends ImportedSDKClass` to a
+// local class that owns a shim base value and forwards overridden members to
+// it. ts2go rejects heritage clauses, `new` on imported classes, and `super`.
+// Rewrites are confined to class declarations, constructor bodies, and super
+// member calls; ordinary `this` and `new Local(...)` stay intact.
+func rewritePiSDKSubclasses(source string, sdkClasses map[string]bool) string {
+	if len(sdkClasses) == 0 {
+		return source
+	}
+	var names []string
+	for name := range sdkClasses {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	members := map[string]bool{}
+	for _, name := range names {
+		members[name] = true
+	}
+	source = piClassDeclaration.ReplaceAllStringFunc(source, func(text string) string {
+		match := piClassDeclaration.FindStringSubmatch(text)
+		if match == nil || !sdkClasses[match[4]] {
+			return text
+		}
+		class := match[1] + match[2] + "class " + match[3] + " {\n" +
+			match[1] + "  private __pi_base = __pi_sdkBase();\n"
+		body := strings.TrimPrefix(text, match[0])
+		return class + rewritePiSuperCalls(rewritePiConstructors(body), members)
+	})
+	for _, name := range names {
+		re := regexp.MustCompile(`\bnew[ \t]+` + regexp.QuoteMeta(name) + `[ \t]*\(`)
+		source = re.ReplaceAllString(source, "__pi_newSDKBase(")
+	}
+	return source
+}
+
+// rewritePiConstructors drops a forwarding constructor's `super(...)` call,
+// since the shim base is already initialized by the field initializer. Other
+// statements in an explicit constructor are preserved.
+func rewritePiConstructors(body string) string {
+	re := regexp.MustCompile(`(?m)^([ \t]*)(?:public[ \t]+|private[ \t]+|protected[ \t]+)?constructor\(([^()]*)\)[ \t]*\{`)
+	return re.ReplaceAllStringFunc(body, func(text string) string {
+		match := re.FindStringSubmatch(text)
+		open := strings.Index(text, "{")
+		depth, end := 0, -1
+		for i := open; i < len(text); i++ {
+			switch text[i] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					end = i + 1
+				}
+			}
+			if end >= 0 {
+				break
+			}
+		}
+		if end < 0 {
+			return text
+		}
+		inner := text[open+1 : end-1]
+		inner = regexp.MustCompile(`(?m)^[ \t]*super\([^\n]*\);[ \t]*\r?\n?`).ReplaceAllString(inner, "")
+		inner = regexp.MustCompile(`(?m)^[ \t]*super\([^\n]*\);[ \t]*$`).ReplaceAllString(inner, "")
+		return match[1] + "constructor(" + match[2] + ") {" + inner + "}"
+	})
+}
+
+// rewritePiSuperCalls turns `super.member(...)` into `this.__pi_base.member(...)`
+// so calls stay within ts2go's supported local object model.
+func rewritePiSuperCalls(source string, members map[string]bool) string {
+	re := regexp.MustCompile(`\bsuper\.([A-Za-z_$][\w$]*)`)
+	return re.ReplaceAllStringFunc(source, func(text string) string {
+		match := re.FindStringSubmatch(text)
+		if !members[match[1]] {
+			return text
+		}
+		return "this.__pi_base." + match[1]
+	})
+}
+
+// rewritePiSpreadProperties lowers simple object spreads to an explicit local
+// helper. ts2go has conformant spread lowering for arrays and calls but not
+// object literal properties.
+func rewritePiSpreadProperties(source string) string {
+	re := regexp.MustCompile(`\{[ \t]*(\.\.\.\s*[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*,[ \t]*)([^{}]*)\}`)
+	return re.ReplaceAllStringFunc(source, func(text string) string {
+		match := re.FindStringSubmatch(text)
+		spread := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(match[1]), "..."))
+		return "__pi_spreadInto({ " + strings.TrimSuffix(strings.TrimSpace(match[2]), ",") + " }, " + spread + ")"
+	})
+}
+
+func piRewriteThemeCalls(source string) string {
+	source = regexp.MustCompile(`\bthm\.fg\(`).ReplaceAllString(source, "__pi_fg(")
+	return regexp.MustCompile(`\btheme\.fg\(`).ReplaceAllString(source, "__pi_fg(")
+}
+
+// rewritePiTUIConstruction lowers `new __pi_Text(...)` to the factory calls
+// emitted in the synthesized TUI shims. ts2go cannot construct imported
+// classes; factory calls return locally declared class instances.
+func rewritePiTUIConstruction(source string) string {
+	for name, factory := range piNamespaceValueNames {
+		if name == "Type" {
+			continue
+		}
+		re := regexp.MustCompile(`\bnew[ \t]+` + regexp.QuoteMeta(factory) + `[ \t]*\(`)
+		source = re.ReplaceAllString(source, factory+"(")
+	}
+	return source
+}
+
+// rewritePiSetConstruction lowers `new Set(...)` to the local bridge stub;
+// ts2go only constructs locally declared classes.
+func rewritePiSetConstruction(source string) string {
+	re := regexp.MustCompile(`\bnew[ \t]+Set(?:<[^<>]*>)?[ \t]*\(`)
+	return re.ReplaceAllString(source, "new __pi_Set(")
+}
+
+// synthesizePiAPIBridge rewrites an ordinary Pi extension into a ts2go library
+// with a fixed Register/Command/Event export trio. Only staged sources are
+// modified; published extension sources stay untouched.
+// piSourceFiles lists every staged TypeScript source the compiler will see.
+// Published extensions import helpers from sibling files; rewriting only the
+// entry leaves those imports bound to uninstalled npm packages.
+// piFixStubSpecifiers turns root-relative synthesized module targets into
+// paths relative to the file being compiled. All staged files share one set of
+// aliases, so nested source files otherwise import stubs that do not exist.
+func piFixStubSpecifiers(source, rel string) string {
+	dir := filepath.ToSlash(filepath.Dir(rel))
+	if dir == "." {
+		return piLocalJSToTS(source)
+	}
+	prefix := strings.Repeat("../", strings.Count(dir, "/")+1)
+	for _, target := range piAmbientPackages {
+		source = strings.ReplaceAll(source, `"./`+target+`"`, `"`+prefix+target+`"`)
+	}
+	for _, target := range piNodeModules {
+		source = strings.ReplaceAll(source, `"./`+target+`"`, `"`+prefix+target+`"`)
+	}
+	return piLocalJSToTS(source)
+}
+
+var piLocalImport = regexp.MustCompile(`(["'])(?:\.\.?/[^"']+)\.js["']`)
+
+// piLocalJSToTS rewrites a published TypeScript extension's runtime `.js`
+// specifiers to the `.ts` sources the compiler consumes. The resolver does the
+// same mapping for package entrypoints; staged sources need the same treatment.
+func piLocalJSToTS(source string) string {
+	return piLocalImport.ReplaceAllStringFunc(source, func(text string) string {
+		return strings.TrimSuffix(text, `.js`+text[len(text)-1:]) + `.ts` + text[len(text)-1:]
+	})
+}
+
+// piLocalModuleSpec returns the compiler-facing specifier for a staged sibling
+// module. Published packages use Node's .js runtime spelling even in TS source;
+// ts2go compiles the staged .ts files and needs the explicit extension.
+func piLocalModuleSpec(spec string) string {
+	if strings.HasSuffix(spec, ".js") {
+		return strings.TrimSuffix(spec, ".js") + ".ts"
+	}
+	return spec
+}
+
+var piDestructuredArrow = regexp.MustCompile(`\(([ \t]*)\{([^{}]+)\}([ \t]*)\)[ \t]*=>[ \t]*`)
+
+// piRewriteDestructuredArrow lowers `({ a, b }) => body` callbacks to
+// `(__pi_arg) => { const a = __pi_arg.a; const b = __pi_arg.b; body }`.
+// ts2go accepts only named parameters; published extensions commonly use
+// destructuring in array callbacks.
+func piRewriteDestructuredArrow(source string) string {
+	var out strings.Builder
+	rest := source
+	for {
+		loc := piDestructuredArrow.FindStringSubmatchIndex(rest)
+		if loc == nil {
+			out.WriteString(rest)
+			return out.String()
+		}
+		out.WriteString(rest[:loc[0]])
+		pattern := rest[loc[4]:loc[5]]
+		binding := "__pi_arg"
+		out.WriteString("(" + rest[loc[2]:loc[3]] + binding + rest[loc[6]:loc[7]] + ") => {")
+		for _, field := range strings.Split(pattern, ",") {
+			field = strings.TrimSpace(field)
+			if colon := strings.Index(field, ":"); colon >= 0 {
+				field = strings.TrimSpace(field[colon+1:])
+			}
+			name := field
+			member := binding + "." + field
+			if equal := strings.Index(field, "="); equal >= 0 {
+				name = strings.TrimSpace(field[:equal])
+				member = strings.TrimSpace(field[equal+1:])
+			}
+			if name != "" {
+				fmt.Fprintf(&out, "const %s = %s;", name, member)
+			}
+		}
+		body, tail := arrowExpressionBody(rest[loc[1]:])
+		out.WriteString("return " + body + ";}")
+		rest = tail
+	}
+}
+
+// arrowExpressionBody returns the expression body of an arrow function and the
+// rest of the source after that body. The expression ends at the comma or
+// closing parenthesis that closes the surrounding call.
+func arrowExpressionBody(text string) (body, tail string) {
+	depth := 0
+	for i, r := range text {
+		switch r {
+		case '(', '[':
+			depth++
+		case ')':
+			if depth == 0 {
+				return strings.TrimRight(text[:i], " \t\r\n"), text[i:]
+			}
+			depth--
+		case ']':
+			depth--
+		case ',':
+			if depth == 0 {
+				return strings.TrimRight(text[:i], " \t\r\n"), text[i:]
+			}
+		}
+	}
+	return text, ""
+}
+
+func piSourceFiles(workDir, entry string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(workDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			name := d.Name()
+			if path != workDir && (name == "node_modules" || (name == "dist" && !strings.HasPrefix(filepath.ToSlash(entry), "dist/")) || name == "generated" || strings.HasPrefix(name, ".")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(d.Name(), ".ts") && !strings.HasSuffix(d.Name(), ".d.ts") {
+			rel, err := filepath.Rel(workDir, path)
+			if err != nil {
+				return err
+			}
+			files = append(files, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	return files, err
+}
+
+func synthesizePiAPIBridge(workDir, entry string) error {
+	files, err := piSourceFiles(workDir, entry)
+	if err != nil {
+		return err
+	}
+	aliases, types, values := map[string]string{}, map[string]bool{}, map[string]bool{}
+	// Canonical aliases cover both scopes even when a package imports only one
+	for _, spec := range piAmbientSpecifiers() {
+		aliases[spec] = piAmbientPackages[piCanonicalSpecifier(spec)]
+	}
+	for _, rel := range files {
+		path := filepath.Join(workDir, filepath.FromSlash(rel))
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("read extension source %s: %w", rel, err)
+		}
+		source := string(data)
+		sdkClasses := map[string]bool{}
+		source = rewritePiNodeImports(source, aliases)
+		source = rewritePiImports(source, aliases, types, values, sdkClasses)
+		source = piFixStubSpecifiers(source, rel)
+		source = splitPiInlineTypeImports(source)
+		source = rewritePiToolMethods(source)
+		source = piRewriteDestructuredArrow(source)
+		source = rewritePiPerformance(source)
+		source = rewritePiUICustomGenerics(source)
+		source = rewritePiErrors(source)
+		source = rewritePiBufferCalls(source)
+		source = rewritePiNamespaceBindings(source)
+		source = rewritePiTUIConstruction(source)
+		source = rewritePiSetConstruction(source)
+		source = rewritePiSDKSubclasses(source, sdkClasses)
+		source = rewritePiSpreadProperties(source)
+		source = piRewriteThemeCalls(source)
+		if rel == filepath.ToSlash(entry) {
+			factory, rewritten, ok := rewritePiDefaultExport(workDir, entry, source)
+			if !ok {
+				return fmt.Errorf("plain Pi extension needs a default-exported registration function")
+			}
+			source = rewritten
+			if factory != "__pi_extension" {
+				source += "\nconst __pi_extension = " + factory + ";\n"
+			}
+			source += piAPIWrapper
+		}
+		if err := os.WriteFile(path, []byte(piAPIShim+"\n"+source), 0o644); err != nil {
+			return fmt.Errorf("write bridged source %s: %w", rel, err)
+		}
+	}
+	if err := writePiTsConfig(workDir); err != nil {
+		return err
+	}
+	stubSources, err := writePiAmbientModules(workDir, aliases, types, values)
+	if err != nil {
+		return err
+	}
+	if err := writePiNodeModules(workDir); err != nil {
+		return err
+	}
+	inputs := append([]string{}, files...)
+	inputs = append(inputs, piGeneratedStubFiles(aliases)...)
+	cfg := map[string]any{
+		"entry":            piLocalModuleSpec(entry),
+		"library":          true,
+		"strict":           false,
+		"hostABI":          "micropi/v1",
+		"hostImport":       defaultTS2GoHostImport,
+		"hostPackage":      defaultTS2GoHostPackage,
+		"package":          "generated",
+		"register":         "Register",
+		"commands":         map[string]string{"*": "Command"},
+		"events":           map[string]string{"*": "Event"},
+		"moduleAliases":    aliases,
+		"compilerOptions":  map[string]any{"allowImportingTsExtensions": true},
+		"hostDeclarations": piHostDeclarationsFrom(append([]string{piAPIShim}, stubSources...)...),
+	}
+	if inputs != nil {
+		cfg["include"] = inputs
+	}
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(workDir, "ts2go.json"), append(data, '\n'), 0o644)
+}
+
+// piHostDeclarationsFrom turns shim and stub ambient declarations into ts2go's
+// host-call contract. Every __ts2goHost_* call in generated sources has an
+// entry, including callback-owning registration functions.
+func piHostDeclarationsFrom(sources ...string) map[string]any {
+	decls := map[string]any{}
+	for _, source := range sources {
+		for _, match := range piHostDeclarationLine.FindAllStringSubmatch(source, -1) {
+			entry := map[string]any{"ts": strings.TrimSpace(match[0])}
+			if strings.Contains(match[2], "=> void") {
+				entry["callbackOwner"] = "caller"
+			}
+			decls[strings.TrimPrefix(match[1], "__ts2goHost_")] = entry
+		}
+	}
+	return decls
+}
+
+// writePiTsConfig pins contextual typing to the non-strict mode the bridge
+// config uses. Published extensions often rely on Pi's loose callback types.
+func writePiTsConfig(workDir string) error {
+	config := "{\"compilerOptions\":{\"noImplicitAny\":false,\"strict\":false,\"lib\":[\"lib.es2022.d.ts\",\"lib.dom.d.ts\"]}}\n"
+	return os.WriteFile(filepath.Join(workDir, "tsconfig.json"), []byte(config), 0o644)
+}
+
+// piRelativeSpecifier makes a synthesized module target importable as a local
+// TS module while config.moduleAliases keeps the original package alias.
+func piRelativeSpecifier(target string) string {
+	return "./" + strings.TrimPrefix(target, "./")
+}
+
+func piStubTarget(spec string) string {
+	canonical := piCanonicalSpecifier(spec)
+	if target, ok := piAmbientPackages[canonical]; ok {
+		return target
+	}
+	if target, ok := piNodeModules[spec]; ok {
+		return target
+	}
+	if canonical != spec {
+		return piAmbientPackages[canonical]
+	}
+	return ""
+}
+
+// rewritePiNodeImports turns namespace imports into explicit named imports of
+// only the node APIs the host can implement. Other members stay unresolved and
+// are reported by ts2go instead of acquiring invented behavior.
+func rewritePiNodeImports(source string, aliases map[string]string) string {
+	for _, match := range piNamespaceImport.FindAllStringSubmatch(source, -1) {
+		spec := strings.Trim(match[2], `"'`)
+		if _, ok := piNodeModules[spec]; !ok {
+			continue
+		}
+		binding := match[1]
+		for _, member := range piNodeMembers[spec] {
+			source = strings.ReplaceAll(source, binding+"."+member, binding+"_"+member)
+		}
+	}
+	return piNamespaceImport.ReplaceAllStringFunc(source, func(text string) string {
+		match := piNamespaceImport.FindStringSubmatch(text)
+		spec := strings.Trim(match[2], `"'`)
+		if _, ok := piNodeModules[spec]; !ok {
+			return text
+		}
+		aliases[spec] = piNodeModules[spec]
+		local := piRelativeSpecifier(piNodeModules[spec])
+		var out strings.Builder
+		for _, member := range piNodeMembers[spec] {
+			fmt.Fprintf(&out, "import { %s as %s_%s } from \"%s\";\n", member, match[1], member, local)
+		}
+		return out.String()
+	})
+}
+
+// rewritePiImports removes type-only imports of Pi packages and aliases value
+// imports to synthesized local modules. Bare specifiers outside the known set
+// are left alone so ts2go reports them instead of hiding a missing dependency.
+func rewritePiImports(source string, aliases map[string]string, types, values, sdkClasses map[string]bool) string {
+	source = piTypeImport.ReplaceAllStringFunc(source, func(text string) string {
+		match := piTypeImport.FindStringSubmatch(text)
+		spec := strings.Trim(match[2], `"'`)
+		target := piStubTarget(spec)
+		if target == "" {
+			return text
+		}
+		aliases[spec] = target
+		collectBindings(match[1], nil, types)
+		// Imported names that are classes in Pi need local ambient aliases for
+		// type positions even when the shim declares no runtime value.
+		collectSDKClassBindings(match[1], sdkClasses)
+		return strings.Replace(text, spec, piRelativeSpecifier(target), 1)
+
+	})
+	source = splitPiInlineTypeImports(source)
+	source = piValueImport.ReplaceAllStringFunc(source, func(text string) string {
+		match := piValueImport.FindStringSubmatch(text)
+		spec := strings.Trim(match[2], `"'`)
+		target := piStubTarget(spec)
+		if target == "" {
+			return text
+		}
+		aliases[spec] = target
+		// Value imports supply the class bindings used in extends clauses and
+		// constructor calls, including `X as Y` spellings.
+		collectSDKClassBindings(match[1], sdkClasses)
+		if _, node := piNodeModules[spec]; node {
+			var out strings.Builder
+			for _, part := range strings.Split(match[1], ",") {
+				member := strings.TrimSpace(part)
+				if member == "" {
+					continue
+				}
+				fmt.Fprintf(&out, "import { %s } from \"%s\";\n", member, piRelativeSpecifier(target))
+			}
+			return out.String()
+		}
+		named, typed := []string{}, []string{}
+		for _, part := range strings.Split(match[1], ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			if strings.HasPrefix(part, "type ") {
+				typed = append(typed, strings.TrimSpace(strings.TrimPrefix(part, "type ")))
+				continue
+			}
+			named = append(named, part)
+		}
+		collectBindings(strings.Join(typed, ","), nil, types)
+		collectBindings(strings.Join(named, ","), values, nil)
+		var out strings.Builder
+		local := piRelativeSpecifier(target)
+		if len(typed) > 0 {
+			out.WriteString("import type { " + strings.Join(typed, ", ") + " } from \"" + local + "\";\n")
+		}
+		if len(named) > 0 {
+			out.WriteString("import { " + strings.Join(named, ", ") + " } from \"" + local + "\";\n")
+		}
+		return out.String()
+	})
+	source = piDefaultImport.ReplaceAllStringFunc(source, func(text string) string {
+		match := piDefaultImport.FindStringSubmatch(text)
+		spec := strings.Trim(match[2], `"'`)
+		target := piStubTarget(spec)
+		if target == "" {
+			return text
+		}
+		aliases[spec] = target
+		if _, node := piNodeModules[spec]; node {
+			binding := match[1]
+			for _, member := range piNodeMembers[spec] {
+				source = strings.ReplaceAll(source, binding+"."+member, binding+"_"+member)
+			}
+			var out strings.Builder
+			for _, member := range piNodeMembers[spec] {
+				fmt.Fprintf(&out, "import { %s as %s_%s } from \"%s\";\n", member, binding, member, piRelativeSpecifier(target))
+			}
+			return out.String()
+		}
+		values["default"] = true
+		return strings.Replace(text, spec, piRelativeSpecifier(target), 1)
+	})
+	return source
+}
+
+// rewritePiToolMethods lowers object-literal `async execute(...) { ... }` to a
+// property assignment. ts2go validates object methods as unsupported members;
+// the arrow function keeps the body and argument list unchanged.
+func rewritePiToolMethods(source string) string {
+	for {
+		match := piToolExecuteMethod.FindStringSubmatchIndex(source)
+		if match == nil {
+			return source
+		}
+		indent := source[match[2]:match[3]]
+		brace := strings.IndexByte(source[match[5]:], '{')
+		if brace < 0 {
+			return source
+		}
+		start := match[5] + brace
+		depth, end := 0, -1
+		for i := start; i < len(source); i++ {
+			switch source[i] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					end = i + 1
+				}
+			}
+			if end >= 0 {
+				break
+			}
+		}
+		if end < 0 {
+			return source
+		}
+		replacement := indent + "execute: async (" + source[match[4]:match[5]] + ") => " + source[start:end]
+		source = source[:match[0]] + replacement + source[end:]
+	}
+}
+
+func rewritePiPerformance(source string) string {
+	return piPerformanceCall.ReplaceAllString(source, "__ts2goHost_performanceNow()")
+}
+
+// rewritePiUICustomGenerics erases type arguments from local UI.custom calls:
+// ts2go compiles the shim method as an untyped call that rejects them.
+func rewritePiUICustomGenerics(source string) string {
+	return piUICustomGeneric.ReplaceAllString(source, "$1(")
+}
+
+// rewritePiErrors avoids ts2go's unsupported Error inheritance by substituting
+// a plain local class; only compilation, not error runtime semantics, matters.
+func rewritePiErrors(source string) string {
+	return piNewError.ReplaceAllString(source, "new __PiError(")
+}
+
+func rewritePiBufferCalls(source string) string {
+	source = piBufferFromBase64.ReplaceAllString(source, "__pi_bufferFromBase64($1)")
+	source = piBufferFromUtf8.ReplaceAllString(source, "$1")
+	return piBufferToString.ReplaceAllString(source, "")
+}
+
+// splitPiInlineTypeImports turns `import { value, type T }` into two imports
+// before the main rewrite pass, which only matches pure value or type imports.
+func splitPiInlineTypeImports(source string) string {
+	return piValueImport.ReplaceAllStringFunc(source, func(text string) string {
+		match := piValueImport.FindStringSubmatch(text)
+		if !strings.Contains(match[1], "type ") {
+			return text
+		}
+		named, typed := []string{}, []string{}
+		for _, part := range strings.Split(match[1], ",") {
+			part = strings.TrimSpace(part)
+			if strings.HasPrefix(part, "type ") {
+				typed = append(typed, strings.TrimSpace(strings.TrimPrefix(part, "type ")))
+				continue
+			}
+			named = append(named, part)
+		}
+		spec := strings.Trim(match[2], `"'`)
+		var out strings.Builder
+		if len(typed) > 0 {
+			fmt.Fprintf(&out, "import type { %s } from \"%s\";\n", strings.Join(typed, ", "), spec)
+		}
+		if len(named) > 0 {
+			fmt.Fprintf(&out, "import { %s } from \"%s\";\n", strings.Join(named, ", "), spec)
+		}
+		return out.String()
+	})
+}
+
+func collectBindings(list string, values, types map[string]bool) {
+	for _, part := range strings.Split(list, ",") {
+		part = strings.TrimSpace(part)
+		isType := strings.HasPrefix(part, "type ")
+		if isType {
+			part = strings.TrimSpace(strings.TrimPrefix(part, "type "))
+		}
+		match := piImportBinding.FindStringSubmatch(part)
+		if match == nil {
+			continue
+		}
+		name := match[1]
+		if isType {
+			if types != nil {
+				types[name] = true
+			}
+			continue
+		}
+		if values != nil {
+			values[name] = true
+		}
+		if types != nil {
+			types[name] = true
+		}
+	}
+}
+
+// piSDKClassTypes lists SDK value exports that are classes in Pi. They need
+// local ambient aliases so annotations and `new` calls type-check; runtime
+// behavior comes from the synthesized shims, never from the SDK packages.
+var piSDKClassTypes = map[string]bool{
+	"CustomEditor":  true,
+	"Text":          true,
+	"Container":     true,
+	"DynamicBorder": true,
+}
+
+func sdkClassType(name string) bool {
+	return piSDKClassTypes[name]
+}
+
+func collectSDKClassBindings(list string, classes map[string]bool) {
+	for _, part := range strings.Split(list, ",") {
+		imported, local := piImportedName(part)
+		if sdkClassType(imported) {
+			classes[local] = true
+		}
+	}
+}
+
+// rewritePiDefaultExport returns the factory expression the Register wrapper
+// invokes. It handles named/anonymous default functions and async functions,
+// parenthesized function/arrow expressions, identifier defaults, named factory
+// exports, and local default re-exports whose source is rewritten in place.
+func rewritePiDefaultExport(workDir, entry, source string) (factory, rewritten string, ok bool) {
+	if piDefaultExportFunc.MatchString(source) {
+		rewritten = piDefaultExportFunc.ReplaceAllString(source, "${1}const __pi_extension = $2")
+		return "__pi_extension", rewritten, true
+	}
+	if piDefaultExportParen.MatchString(source) {
+		rewritten = piDefaultExportParen.ReplaceAllString(source, "${1}const __pi_extension = $2")
+		return "__pi_extension", rewritten, true
+	}
+
+	rewritten = source
+	for _, match := range piDefaultReExport.FindAllStringSubmatch(source, -1) {
+		spec := match[1]
+		target := resolvePiLocalModule(workDir, entry, spec)
+		if target == "" {
+			continue
+		}
+		data, err := os.ReadFile(target)
+		if err != nil {
+			continue
+		}
+		if !piDefaultExportFunc.Match(data) && !piDefaultExportParen.Match(data) && !piDefaultExportIdent.Match(data) {
+			continue
+		}
+		if err := os.WriteFile(target, []byte(rewriteLocalPiFactory(string(data))), 0o644); err != nil {
+			continue
+		}
+		rewritten = strings.Replace(rewritten, match[0], "import { __pi_extension } from "+strconv.Quote(piLocalModuleSpec(spec))+";", 1)
+		return "__pi_extension", rewritten, true
+	}
+	for _, match := range piNamedExport.FindAllStringSubmatch(source, -1) {
+		for _, part := range strings.Split(match[1], ",") {
+			part = strings.TrimSpace(part)
+			fields := strings.Fields(part)
+			if len(fields) >= 3 && fields[1] == "as" && fields[2] == "default" {
+				return fields[0], rewritten, true
+			}
+			if len(fields) == 3 && fields[0] == "default" && fields[1] == "as" {
+				return fields[2], rewritten, true
+			}
+			if len(fields) == 1 && fields[0] != "default" && piLocalFactoryDeclared(source, fields[0]) {
+				rewritten = strings.Replace(rewritten, match[0], "", 1)
+				return fields[0], rewritten, true
+			}
+		}
+	}
+	found := false
+	rewritten = piLocalDefaultImport.ReplaceAllStringFunc(rewritten, func(text string) string {
+		if found {
+			return text
+		}
+		match := piLocalDefaultImport.FindStringSubmatch(text)
+		binding, spec := match[2], match[3]
+		exportMatch := piDefaultExportIdent.FindStringSubmatch(rewritten)
+		if exportMatch == nil || exportMatch[2] != binding {
+			return text
+		}
+		target := resolvePiLocalModule(workDir, entry, spec)
+		if target == "" {
+			return text
+		}
+		data, err := os.ReadFile(target)
+		if err != nil {
+			return text
+		}
+		dep := string(data)
+		if !piDefaultExportFunc.MatchString(dep) && !piDefaultExportParen.MatchString(dep) && !piDefaultExportIdent.MatchString(dep) {
+			return text
+		}
+		if err := os.WriteFile(target, []byte(rewriteLocalPiFactory(dep)), 0o644); err != nil {
+			return text
+		}
+		found = true
+		return match[1] + "import { __pi_extension as " + binding + " } from " + strconv.Quote(piLocalModuleSpec(spec)) + ";\n"
+	})
+	if found {
+		rewritten = strings.Replace(rewritten, piDefaultExportIdent.FindString(rewritten), "", 1)
+		return "__pi_extension", rewritten, true
+	}
+	if piDefaultExportIdent.MatchString(rewritten) {
+		rewritten = piDefaultExportIdent.ReplaceAllString(rewritten, "${1}const __pi_extension = $2;")
+		return "__pi_extension", rewritten, true
+	}
+	return "", source, false
+}
+
+func piLocalFactoryDeclared(source, name string) bool {
+	patterns := []*regexp.Regexp{
+		regexp.MustCompile(`(?m)^\s*(?:export\s+)?(?:async\s+)?function\s+` + regexp.QuoteMeta(name) + `\b`),
+		regexp.MustCompile(`(?m)^\s*(?:export\s+)?(?:const|let|var)\s+` + regexp.QuoteMeta(name) + `\b`),
+	}
+	for _, re := range patterns {
+		if re.MatchString(source) {
+			return true
+		}
+	}
+	return false
+}
+
+func rewriteLocalPiFactory(source string) string {
+	if piDefaultExportFunc.MatchString(source) {
+		return piDefaultExportFunc.ReplaceAllString(source, "${1}export const __pi_extension = $2")
+	}
+	if piDefaultExportParen.MatchString(source) {
+		return piDefaultExportParen.ReplaceAllString(source, "${1}export const __pi_extension = $2")
+	}
+	return piDefaultExportIdent.ReplaceAllString(source, "${1}export const __pi_extension = $2;")
+}
+
+func resolvePiLocalModule(workDir, entry, spec string) string {
+	if !strings.HasPrefix(spec, ".") {
+		return ""
+	}
+	dir := filepath.Dir(filepath.Join(workDir, filepath.FromSlash(entry)))
+	path := filepath.Join(dir, filepath.FromSlash(spec))
+	if strings.HasSuffix(path, ".js") {
+		path = strings.TrimSuffix(path, ".js") + ".ts"
+	}
+	return path
+}
+
+// writePiAmbientModules writes one local TS module per imported Pi package.
+// Type names are synthesized from the imports; value stubs cover only the
+// small set the host can support natively.
+func writePiAmbientModules(workDir string, aliases map[string]string, types, values map[string]bool) ([]string, error) {
+	var sources []string
+	seen := map[string]bool{}
+	for _, spec := range piAmbientSpecifiers() {
+		target, ok := aliases[spec]
+		if !ok || seen[target] {
+			continue
+		}
+		spec = piCanonicalSpecifier(spec)
+		seen[target] = true
+		body := piAmbientModule(spec, types, values)
+		if err := os.WriteFile(filepath.Join(workDir, filepath.FromSlash(target)), []byte(body), 0o644); err != nil {
+			return nil, fmt.Errorf("write ambient module %s: %w", target, err)
+		}
+		sources = append(sources, body)
+	}
+	return sources, nil
+}
+
+// writePiNodeModules emits synthesized shims for Node builtins extensions
+// import; otherwise rewritten imports point at files that do not exist.
+func writePiNodeModules(workDir string) error {
+	for spec, target := range piNodeModules {
+		if err := os.WriteFile(filepath.Join(workDir, filepath.FromSlash(target)), []byte(piNodeStubs[spec]), 0o644); err != nil {
+			return fmt.Errorf("write node shim %s: %w", target, err)
+		}
+	}
+	return nil
+}
+
+func piGeneratedStubFiles(aliases map[string]string) []string {
+	seen := map[string]bool{}
+	files := []string{}
+	for _, spec := range piAmbientSpecifiers() {
+		if target, ok := aliases[spec]; ok && !seen[target] {
+			seen[target] = true
+			files = append(files, target)
+		}
+	}
+	for _, target := range piNodeModules {
+		if !seen[target] {
+			seen[target] = true
+			files = append(files, target)
+		}
+	}
+	return files
+}
+
+// piGenericType lists imported aliases extensions instantiate with type
+// arguments. All other ambient aliases remain plain `any` declarations.
+func piGenericType(name string) bool {
+	switch name {
+	case "ToolDefinition", "AgentTool", "ExtensionToolDefinition", "ToolDef", "RegisteredTool":
+		return true
+	}
+	return false
+}
+
+func piAmbientModule(spec string, types, values map[string]bool) string {
+	var body strings.Builder
+	body.WriteString("// Synthesized ambient stub; pi sources are never modified.\n")
+	for name := range types {
+		if piGenericType(name) {
+			fmt.Fprintf(&body, "export type %s<T = any, R = any, S = any> = any;\n", name)
+		} else {
+			fmt.Fprintf(&body, "export type %s = any;\n", name)
+		}
+	}
+	for _, name := range []string{"ExtensionAPI", "ExtensionContext", "ExtensionCommandContext", "SlashCommandInfo", "Model", "Component", "Theme", "ToolInfo"} {
+		if !types[name] {
+			fmt.Fprintf(&body, "export type %s = any;\n", name)
+		}
+	}
+	for _, name := range []string{"CustomEditor", "Text", "Container", "DynamicBorder"} {
+		if types[name] {
+			fmt.Fprintf(&body, "export declare class %s { constructor(...args: any[]); }\n", name)
+		}
+	}
+	if spec == "@earendil-works/pi-tui" {
+		body.WriteString(piTUIStub)
+		return body.String()
+	}
+	if spec == "@earendil-works/pi-ai/compat" {
+		body.WriteString(`declare function __ts2goHost_getenv(name: string): string;
+declare function __ts2goHost_modelStream(model: string, request: string, options: string): string;
+function __pi_complete(model: any, request: any, options: any): any {
+  const env = options && options.env ? options.env : {};
+  const get = (name: string): string => {
+    const scoped = env[name];
+    const value = scoped !== undefined && scoped !== null && scoped !== "" ? scoped : __ts2goHost_getenv(name);
+    return value === undefined || value === null ? "" : String(value);
+  };
+  const provider = model.provider && model.provider.id ? model.provider.id : model.provider;
+  const federation = provider === "anthropic" && model.api === "anthropic-messages" &&
+    get("ANTHROPIC_FEDERATION_RULE_ID") !== "" && get("ANTHROPIC_ORGANIZATION_ID") !== "" && get("ANTHROPIC_IDENTITY_TOKEN_FILE") !== "";
+  if (!federation && (!options || (!options.apiKey && !options.headers))) {
+    return { stopReason: "error", errorMessage: "No API key for provider: " + provider };
+  }
+  return JSON.parse(__ts2goHost_modelStream(JSON.stringify(model), JSON.stringify(request), JSON.stringify(options || {})));
+}
+export function streamSimple(model: any, request: any, options: any): any {
+  return __pi_complete(model, request, options);
+}
+export function completeSimple(model: any, request: any, options: any): any {
+  return __pi_complete(model, request, options);
+}
+`)
+		return body.String()
+	}
+	if stub, ok := piNodeStubs[spec]; ok {
+		body.WriteString(stub)
+		return body.String()
+	}
+	if spec == "@earendil-works/pi-ai" && values["Type"] {
+		body.WriteString(piTypeStub)
+	}
+	if spec != "@earendil-works/pi-coding-agent" {
+		if values["Text"] {
+			body.WriteString(piCodeAgentTextStub)
+		}
+		return body.String()
+	}
+	if values["getAgentDir"] {
+		body.WriteString(piGetAgentDirStub)
+	}
+	if values["fetch"] || values["fetchText"] {
+		body.WriteString(piFetchStub)
+	}
+	if values["readFile"] {
+		body.WriteString(piReadFileStub)
+	}
+	if values["DynamicBorder"] {
+		body.WriteString(piDynamicBorderStub)
+	}
+	if values["truncateHead"] {
+		body.WriteString(piTruncateHeadStub)
+	}
+	if values["createBashTool"] {
+		body.WriteString(piBashToolStub)
+	}
+	if values["Text"] {
+		body.WriteString(piCodeAgentTextStub)
+	}
+	return body.String()
+}
+
+const piGetAgentDirStub = `declare function __ts2goHost_homedir(): string;
+export function getAgentDir(): string { return __ts2goHost_homedir(); }
+`
+const piFetchStub = `declare function __ts2goHost_fetchText(url: string): string;
+export function fetch(url: string): string { return __ts2goHost_fetchText(url); }
+export function fetchText(url: string): string { return __ts2goHost_fetchText(url); }
+`
+const piReadFileStub = `declare function __ts2goHost_readFile(path: string): string;
+export function readFile(path: string, encoding?: string): string { return __ts2goHost_readFile(path); }
+`
+const piTruncateHeadStub = `export function truncateHead(text: string, maxLines: number): string {
+  let seen = 0;
+  for (let i = 0; i < text.length; i = i + 1) {
+    if (text.charAt(i) === "\n") {
+      seen = seen + 1;
+      if (seen >= maxLines) return text.substring(0, i);
+    }
+  }
+  return text;
+}
+`
+const piBashToolStub = `export function createBashTool(cwd: string, opts?: any): any {
+  return { name: "bash", description: "", parameters: {}, execute: () => "" };
+}
+`
+const piBufferStub = `export class Buffer {
+  static from(text: string, encoding?: string): string { return text; }
+}
+`
+
+// piTUIValueStub declares factory shims under the rewritten import names.
+// ts2go cannot `new` a class declared in an imported module, so each factory
+// returns a locally declared class instance with the needed methods.
+const piTUIValueStub = `class __pi_TextImpl {
+  toString(): string { return ""; }
+}
+export function __pi_Text(...args: any[]): any { return new __pi_TextImpl(); }
+class __pi_ContainerImpl {
+  addChild(child: any): void {}
+}
+export function __pi_Container(): any { return new __pi_ContainerImpl(); }
+class __pi_DynamicBorderImpl {
+  constructor(format?: (s: string) => string) {}
+  render(width: number): string[] { return []; }
+  handleInput(data: string): void {}
+  invalidate(): void {}
+}
+export function __pi_DynamicBorder(format?: (s: string) => string): any { return new __pi_DynamicBorderImpl(format); }
+`
+const piCodeAgentTextStub = `class __pi_TextImpl {
+  toString(): string { return ""; }
+}
+export function __pi_Text(...args: any[]): any { return new __pi_TextImpl(); }
+`
+const piDynamicBorderStub = `class __pi_DynamicBorderImpl {
+  constructor(format?: (s: string) => string) {}
+  render(width: number): string[] { return []; }
+  handleInput(data: string): void {}
+  invalidate(): void {}
+}
+export function __pi_DynamicBorder(format?: (s: string) => string): any { return new __pi_DynamicBorderImpl(format); }
+`
+const piTUIStub = `export function hyperlink(text: string, url: string): string { return text; }
+` + piTUIValueStub
+
+const piTypeStub = `class __pi_SchemaImpl {
+  Object(x: any): any { return x; }
+  String(x?: any): any { return { type: "string", description: x && x.description ? x.description : "" }; }
+}
+export const __pi_schema = new __pi_SchemaImpl();
+`
+
+var piNodeStubs = map[string]string{
+	"node:fs": `declare function __ts2goHost_fileExists(path: string): boolean;
+declare function __ts2goHost_readFile(path: string): string;
+declare function __ts2goHost_writeFile(path: string, content: string): void;
+export function existsSync(path: string): boolean { return __ts2goHost_fileExists(path); }
+export function readFileSync(path: string, encoding?: string): string { return __ts2goHost_readFile(path); }
+export function writeFileSync(path: string, content: string): void { __ts2goHost_writeFile(path, content); }
+`,
+	"node:fs/promises": `declare function __ts2goHost_readFile(path: string): string;
+declare function __ts2goHost_writeFile(path: string, content: string): void;
+export function readFile(path: string, encoding?: string): string { return __ts2goHost_readFile(path); }
+export function writeFile(path: string, content: string): void { __ts2goHost_writeFile(path, content); }
+`,
+	"node:os": `declare function __ts2goHost_homedir(): string;
+export function homedir(): string { return __ts2goHost_homedir(); }
+`,
+	"node:path": `declare function __ts2goHost_basename(path: string): string;
+declare function __ts2goHost_join(a: string, b: string): string;
+declare function __ts2goHost_pathResolve(base: string, path: string): string;
+declare function __ts2goHost_pathIsAbsolute(path: string): boolean;
+export function basename(path: string): string { return __ts2goHost_basename(path); }
+export function join(a: string, b: string): string { return __ts2goHost_join(a, b); }
+export function resolve(base: string, path: string): string { return __ts2goHost_pathResolve(base, path); }
+export function isAbsolute(path: string): boolean { return __ts2goHost_pathIsAbsolute(path); }
+`,
+	"node:buffer": `export function toBase64(text: string): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const a = text.charCodeAt(i);
+    const b = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+    const c = i + 2 < text.length ? text.charCodeAt(i + 2) : 0;
+    out = out + alphabet.charAt(a >> 2);
+    out = out + alphabet.charAt(((a & 3) << 4) | (b >> 4));
+    out = out + (i + 1 < text.length ? alphabet.charAt(((b & 15) << 2) | (c >> 6)) : "=");
+    out = out + (i + 2 < text.length ? alphabet.charAt(c & 63) : "=");
+    i = i + 3;
+  }
+  return out;
+}
+export class Buffer {
+  static from(text: string, encoding?: string): string { return text; }
+}
+`,
+}

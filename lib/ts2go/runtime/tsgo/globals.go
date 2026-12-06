@@ -1,0 +1,147 @@
+package tsgo
+
+import "math"
+
+// JavaScript numeric globals.
+var (
+	NaN              = Number(math.NaN())
+	Infinity         = Number(math.Inf(1))
+	NegativeInfinity = Number(math.Inf(-1))
+)
+
+// Math constants exposed directly for emitted code.
+var (
+	MathPI      = Number(math.Pi)
+	MathE       = Number(math.E)
+	MathLN10    = Number(math.Ln10)
+	MathLN2     = Number(math.Ln2)
+	MathLOG10E  = Number(math.Log10E)
+	MathLOG2E   = Number(math.Log2E)
+	MathSQRT1_2 = Number(1 / math.Sqrt2)
+	MathSQRT2   = Number(math.Sqrt2)
+)
+
+// StringFromCharCode implements String.fromCharCode. Every argument is
+// converted to a number and truncated to one UTF-16 code unit; lone
+// surrogates are preserved and no arguments produce the empty string.
+func StringFromCharCode(args ...Value) Value {
+	units := make([]uint16, len(args))
+	for i, arg := range args {
+		units[i] = uint16(arg.ToUint32())
+	}
+	return StringFromUTF16(units)
+}
+
+// MathMax implements Math.max. With no arguments it returns -Infinity.
+func MathMax(args ...Value) Value {
+	if len(args) == 0 {
+		return NegativeInfinity
+	}
+	result := math.Inf(-1)
+	for _, arg := range args {
+		n := arg.ToNumber()
+		if math.IsNaN(n) {
+			return NaN
+		}
+		if n > result || (n == result && n == 0 && !math.Signbit(n) && math.Signbit(result)) {
+			result = n
+		}
+	}
+	return Number(result)
+}
+
+// MathMin implements Math.min. With no arguments it returns Infinity.
+func MathMin(args ...Value) Value {
+	if len(args) == 0 {
+		return Infinity
+	}
+	result := math.Inf(1)
+	for _, arg := range args {
+		n := arg.ToNumber()
+		if math.IsNaN(n) {
+			return NaN
+		}
+		if n < result || (n == result && math.Signbit(n) && !math.Signbit(result)) {
+			result = n
+		}
+	}
+	return Number(result)
+}
+
+// MathAbs implements Math.abs.
+func MathAbs(args ...Value) Value { return Number(math.Abs(Arg(args, 0).ToNumber())) }
+
+// MathFloor implements Math.floor.
+func MathFloor(args ...Value) Value { return Number(math.Floor(Arg(args, 0).ToNumber())) }
+
+// MathCeil implements Math.ceil.
+func MathCeil(args ...Value) Value { return Number(math.Ceil(Arg(args, 0).ToNumber())) }
+
+// MathRound implements Math.round. Halfway cases round toward +Infinity, but
+// negative zero is preserved.
+func MathRound(args ...Value) Value {
+	x := Arg(args, 0).ToNumber()
+	if math.IsNaN(x) || math.IsInf(x, 0) || x == 0 {
+		return Number(x)
+	}
+	floor := math.Floor(x)
+	if x-floor >= 0.5 {
+		floor++
+	}
+	if floor == 0 && x < 0 {
+		return Number(math.Copysign(0, -1))
+	}
+	return Number(floor)
+}
+
+// MathSqrt implements Math.sqrt.
+func MathSqrt(args ...Value) Value { return Number(math.Sqrt(Arg(args, 0).ToNumber())) }
+
+// MathPow implements Math.pow.
+func MathPow(args ...Value) Value {
+	return Number(math.Pow(Arg(args, 0).ToNumber(), Arg(args, 1).ToNumber()))
+}
+
+// IsArray implements Array.isArray.
+func IsArray(v Value) bool { return v.kind == KindArray }
+
+// Math is a convenience value exposing the math functions as object methods.
+var Math = func() Value {
+	o := NewObject()
+	obj := o.Object()
+	obj.Set(String("max"), Native(func(args ...Value) Value { return MathMax(args...) }))
+	obj.Set(String("min"), Native(func(args ...Value) Value { return MathMin(args...) }))
+	obj.Set(String("abs"), Native(func(args ...Value) Value { return MathAbs(args...) }))
+	obj.Set(String("floor"), Native(func(args ...Value) Value { return MathFloor(args...) }))
+	obj.Set(String("ceil"), Native(func(args ...Value) Value { return MathCeil(args...) }))
+	obj.Set(String("round"), Native(func(args ...Value) Value { return MathRound(args...) }))
+	obj.Set(String("sqrt"), Native(func(args ...Value) Value { return MathSqrt(args...) }))
+	obj.Set(String("pow"), Native(func(args ...Value) Value { return MathPow(args...) }))
+	obj.Set(String("PI"), Number(math.Pi))
+	obj.Set(String("E"), Number(math.E))
+	obj.Set(String("NaN"), NaN)
+	obj.Set(String("Infinity"), Infinity)
+	return o
+}()
+
+// JSON is a convenience value exposing JSON.stringify and JSON.parse.
+var JSON = func() Value {
+	o := NewObject()
+	obj := o.Object()
+	obj.Set(String("stringify"), Native(JSONStringifyFunc))
+	obj.Set(String("parse"), Native(JSONParseValueFunc))
+	return o
+}()
+
+// JSONStringifyFunc and JSONParseValueFunc adapt the JSON functions to the
+// func(...Value) Value shape used by Native and emitted code.
+func JSONStringifyFunc(args ...Value) Value { return JSONStringify(Arg(args, 0)) }
+
+// JSONParseValueFunc adapts JSONParseValue for Native and emitted member
+// access, where all arguments arrive in a single slice.
+func JSONParseValueFunc(args ...Value) Value {
+	return JSONParseValue(Arg(args, 0), Arg(args, 1))
+}
+
+// ArrayIsArrayFunc adapts IsArray for emitted function values.
+func ArrayIsArrayFunc(args ...Value) Value { return Bool(IsArray(Arg(args, 0))) }

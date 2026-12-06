@@ -13,7 +13,6 @@ godebug winsymlink=0
 
 require (
 	github.com/BurntSushi/toml v1.6.0
-	github.com/dusti/ts2go v0.0.0
 	github.com/MichaelKinsy/PiG/extensions/sdk v0.8.0
 
 	github.com/Microsoft/go-winio v0.6.4
@@ -269,4 +268,7 @@ tool (
 	honnef.co/go/tools/cmd/staticcheck
 )
 
-replace github.com/dusti/ts2go => ../ts2go
+
+require github.com/dusti/ts2go v0.0.0
+
+replace github.com/dusti/ts2go => ./lib/ts2go

@@ -45,31 +45,30 @@ func TestRunExtensionInitRejectsLoginForUnsupportedForm(t *testing.T) {
 	}
 }
 
-func TestRunExtensionInitNode(t *testing.T) {
+func TestRunExtensionInitTs2go(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("PIG_HOME", home)
 
 	dir := filepath.Join(t.TempDir(), "planner")
 	if code := runExtensionInit([]string{dir, "--lang", "typescript", "--json"}); code != 0 {
-		t.Fatalf("node init exit code = %d, want 0", code)
+		t.Fatalf("ts2go init exit code = %d, want 0", code)
 	}
-	// Node has no SDK package to stage: the runtime supplies Pi's API module.
 	if _, err := os.Stat(filepath.Join(home, "sdk")); err == nil {
-		t.Fatal("node init staged an SDK")
+		t.Fatal("ts2go init staged an SDK")
 	}
 	source, err := os.ReadFile(filepath.Join(dir, "index.ts"))
 	if err != nil {
-		t.Fatalf("missing node index.ts: %v", err)
+		t.Fatalf("missing ts2go index.ts: %v", err)
 	}
-	if !strings.Contains(string(source), "export default function (pi: ExtensionAPI)") || !strings.Contains(string(source), "planner_ping") {
-		t.Fatalf("Node scaffold is not a Pi default-export factory with the ping tool:\n%s", source)
+	if !strings.Contains(string(source), "export function Register()") || !strings.Contains(string(source), "planner") {
+		t.Fatalf("ts2go scaffold is not a generated factory:\n%s", source)
 	}
 	if strings.Contains(string(source), filepath.ToSlash(home)) {
-		t.Fatalf("Node scaffold contains a machine-specific path:\n%s", source)
+		t.Fatalf("ts2go scaffold contains a machine-specific path:\n%s", source)
 	}
-	manifest, err := os.ReadFile(filepath.Join(dir, "package.json"))
-	if err != nil || !strings.Contains(string(manifest), `"name": "planner"`) {
-		t.Fatalf("package.json = %q, %v", manifest, err)
+	manifest, err := os.ReadFile(filepath.Join(dir, "ts2go.json"))
+	if err != nil || !strings.Contains(string(manifest), `"hostABI": "micropi/v1"`) {
+		t.Fatalf("ts2go.json = %q, %v", manifest, err)
 	}
 	assertScaffoldHasNoYAML(t, dir)
 }

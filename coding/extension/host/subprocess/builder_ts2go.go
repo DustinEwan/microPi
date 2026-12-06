@@ -1,0 +1,398 @@
+package subprocess
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/MichaelKinsy/PiG/internal/linkerexec"
+	"github.com/MichaelKinsy/PiG/internal/toolchain"
+)
+
+// ts2goCompilerVersion invalidates every ts2go cache entry when the generated
+// main scaffold or compile sequence changes.
+const ts2goCompilerVersion = "v6"
+
+type ts2goConfig struct {
+	Entry       string            `json:"entry"`
+	OutDir      string            `json:"outDir"`
+	Module      string            `json:"module"`
+	Package     string            `json:"package"`
+	HostImport  string            `json:"hostImport"`
+	HostPackage string            `json:"hostPackage"`
+	HostABI     string            `json:"hostABI"`
+	Commands    map[string]string `json:"commands"`
+	Events      map[string]string `json:"events"`
+	Register    string            `json:"register"`
+}
+
+const (
+	defaultTS2GoHostImport  = "github.com/MichaelKinsy/PiG/lib/ts2goext"
+	defaultTS2GoHostPackage = "ts2goext"
+	defaultTS2GoHostABI     = "micropi/v1"
+)
+
+// buildTs2go transpiles a TS source directory into Go and compiles the
+// generated library with a small SDK main package. The result is an ordinary
+// native extension binary: no plugin loading and no special runtime path.
+func buildTs2go(ctx context.Context, cacheRoot, srcDir, outPath, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	compilerEnv := os.Environ()
+	ts2go, err := exec.LookPath("ts2go")
+	if err != nil {
+		ts2go, err = embeddedTs2goToolchain(cacheRoot)
+		if err != nil {
+			return fmt.Errorf("cannot build ts2go extension: %w", err)
+		}
+		compilerEnv = ts2goCompilerEnvironment(ts2go)
+	}
+	workDir, err := os.MkdirTemp(cacheRoot, "ts2go-src-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(workDir) }()
+
+	stageSource := srcDir
+	if info, err := os.Stat(srcDir); err == nil && !info.IsDir() {
+		root := findPackageRoot(srcDir)
+		if mapped := tsSourceForNodeEntry(root, srcDir); mapped != srcDir {
+			stageSource = filepath.Dir(mapped)
+		} else {
+			stageSource = root
+		}
+	}
+	if err := copyDirContents(stageSource, workDir, map[string]bool{".ts2go-build": true}); err != nil {
+		return fmt.Errorf("stage ts2go source: %w", err)
+	}
+	configPath := filepath.Join(workDir, "ts2go.json")
+	data, err := os.ReadFile(configPath)
+	if os.IsNotExist(err) {
+		entryRel := filepath.Base(srcDir)
+		if info, statErr := os.Stat(srcDir); statErr == nil && !info.IsDir() {
+			if mapped := tsSourceForNodeEntry(findPackageRoot(srcDir), srcDir); mapped != srcDir {
+				entryRel, _ = filepath.Rel(stageSource, mapped)
+			} else if resolved, err := resolveNodeEntrypoint(findPackageRoot(srcDir)); err == nil {
+				entryRel, _ = filepath.Rel(stageSource, resolved)
+			}
+		} else if resolved, err := resolveNodeEntrypoint(srcDir); err == nil {
+			entryRel, _ = filepath.Rel(srcDir, resolved)
+		}
+		if !strings.HasSuffix(strings.ToLower(entryRel), ".ts") {
+			// A bare .mjs/.js source with no shipped TypeScript has no compilable
+			// entry; say so instead of failing inside the compiler.
+			return fmt.Errorf("cannot compile %s: ts2go compiles TypeScript sources; a plain JavaScript extension has no .ts entrypoint", srcDir)
+		}
+		if !strings.HasSuffix(strings.ToLower(entryRel), ".ts") {
+			entryRel = strings.TrimSuffix(entryRel, filepath.Ext(entryRel)) + ".ts"
+		}
+		if err := synthesizePiAPIBridge(workDir, filepath.ToSlash(entryRel)); err != nil {
+			return err
+		}
+		data, err = os.ReadFile(configPath)
+		if err != nil {
+			return fmt.Errorf("read synthesized ts2go config: %w", err)
+		}
+	} else if err != nil {
+		return fmt.Errorf("read ts2go config: %w", err)
+	}
+	var cfg ts2goConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return fmt.Errorf("parse ts2go config: %w", err)
+	}
+
+	outDir := cfg.OutDir
+	if outDir == "" {
+		outDir = "generated"
+	}
+	compilerOut := filepath.Join(workDir, outDir)
+	args := []string{"library", workDir, "-o", compilerOut}
+	if cfg.Entry != "" {
+		args = append(args, "--entry", cfg.Entry)
+	}
+	if cfg.HostImport == "" {
+		args = append(args,
+			"--host-import", defaultTS2GoHostImport,
+			"--host-package", defaultTS2GoHostPackage,
+			"--host-abi", defaultTS2GoHostABI)
+	}
+	cmd := linkerexec.CommandContext(ctx, ts2go, args...)
+	cmd.Env = compilerEnv
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ts2go library: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+
+	modulePath := cfg.Module
+	if modulePath == "" {
+		modulePath = "pig.local/ts2go/" + fileNameComponent(name)
+	}
+	hostImport := cfg.HostImport
+	if hostImport == "" {
+		hostImport = defaultTS2GoHostImport
+	}
+	hostPkg := cfg.HostPackage
+	if hostPkg == "" {
+		hostPkg = defaultTS2GoHostPackage
+	}
+	if cfg.HostABI != "" && cfg.HostABI != defaultTS2GoHostABI {
+		return fmt.Errorf("unsupported ts2go host ABI %q in %s; this build expects %q", cfg.HostABI, configPath, defaultTS2GoHostABI)
+	}
+	exports, err := generatedExports(compilerOut)
+	if err != nil {
+		return err
+	}
+	if err := writeTs2goModule(workDir, outDir, modulePath, hostImport, hostPkg, name, cfg, exports, ts2go); err != nil {
+		return err
+	}
+	goToolchain, err := toolchain.ResolveGo()
+	if err != nil {
+		return err
+	}
+	tidy := linkerexec.CommandContext(ctx, goToolchain.Command, "mod", "tidy")
+	tidy.Dir = workDir
+	tidy.Env = goBuildEnvironment(workDir, os.Environ())
+	out, err = tidy.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("resolve generated ts2go module: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	tmpPath := outPath + ".tmp"
+	build := linkerexec.CommandContext(ctx, goToolchain.Command, "build", "-buildvcs=false", "-trimpath", "-ldflags", "-s -w", "-o", tmpPath, ".")
+	build.Dir = workDir
+	build.Env = goBuildEnvironment(workDir, os.Environ())
+	out, err = build.CombinedOutput()
+	if err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("build generated ts2go extension: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return os.Rename(tmpPath, outPath)
+}
+
+// generatedExports reads exported wrapper functions from the compiler output.
+// A `Typed` wrapper is an alternate form of the same export; only the untyped
+// wrapper is registered.
+func generatedExports(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("read generated Go: %w", err)
+	}
+	seen := map[string]bool{}
+	var names []string
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			if !strings.HasPrefix(line, "func ") {
+				continue
+			}
+			field := strings.Fields(strings.TrimPrefix(line, "func "))
+			if len(field) == 0 {
+				continue
+			}
+			name := field[0]
+			if i := strings.IndexByte(name, '('); i >= 0 {
+				name = name[:i]
+			}
+			if strings.HasSuffix(name, "Typed") || strings.HasSuffix(name, "__fn") || strings.HasPrefix(name, "__") || name == "main" || name == "init" || seen[name] {
+				continue
+			}
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+func writeTs2goModule(root, outDir, modulePath, hostImport, hostPkg, name string, cfg ts2goConfig, exports []string, ts2goBinary string) error {
+	pigRoot, sdkRoot, ts2goRoot, err := ts2goModuleRoots(filepath.Dir(root))
+	if err != nil {
+		return err
+	}
+	ts2goVersion, err := ts2goModuleVersion()
+	if err != nil {
+		return err
+	}
+	goMod := fmt.Sprintf("module %s\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/MichaelKinsy/PiG v0.0.0\n\tgithub.com/MichaelKinsy/PiG/extensions/sdk v0.0.0\n\tgithub.com/dusti/ts2go %s\n)\n\nreplace github.com/MichaelKinsy/PiG => %s\n\nreplace github.com/MichaelKinsy/PiG/extensions/sdk => %s\n\nreplace github.com/dusti/ts2go => %s\n",
+		modulePath, ts2goVersion, filepath.ToSlash(pigRoot), filepath.ToSlash(sdkRoot), filepath.ToSlash(ts2goRoot))
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(goMod), 0o644); err != nil {
+		return err
+	}
+
+	commands := cfg.Commands
+	if commands == nil {
+		commands = map[string]string{}
+	}
+	events := cfg.Events
+	if events == nil {
+		events = map[string]string{}
+	}
+	commandNames := sortedStringKeys(commands)
+	eventNames := sortedStringKeys(events)
+
+	var main strings.Builder
+	main.WriteString("package main\n\nimport (\n")
+	main.WriteString("\t\"fmt\"\n\t\"os\"\n\n")
+	main.WriteString(fmt.Sprintf("\tgen \"%s/%s\"\n", modulePath, filepath.ToSlash(outDir)))
+	main.WriteString(fmt.Sprintf("\t\"%s\"\n", hostImport))
+	main.WriteString("\t\"github.com/MichaelKinsy/PiG/extensions/sdk\"\n)\n\n")
+	main.WriteString("func main() {\n")
+	main.WriteString(fmt.Sprintf("\tif err := %s.Run(%q, func() error {\n", hostPkg, name))
+	if cfg.Register != "" && knownExport(cfg.Register, exports) {
+		main.WriteString(fmt.Sprintf("\t\tgen.%s()\n", cfg.Register))
+	} else {
+		for _, export := range exports {
+			main.WriteString(fmt.Sprintf("\t\tgen.%s()\n", export))
+		}
+	}
+	main.WriteString(fmt.Sprintf("\t\t%s.SetRunners(func(ctx sdk.Context, command string) error {\n", hostPkg))
+	main.WriteString("\t\t\tswitch command {\n")
+	for _, command := range commandNames {
+		export := commands[command]
+		if !knownExport(export, exports) {
+			continue
+		}
+		if command == "*" {
+			main.WriteString(fmt.Sprintf("\t\t\tdefault:\n\t\t\t\tgen.%s()\n", export))
+			continue
+		}
+		main.WriteString(fmt.Sprintf("\t\t\tcase %q:\n\t\t\t\tgen.%s()\n", command, export))
+	}
+	main.WriteString("\t\t\t}\n\t\t\treturn nil\n\t\t}, func(ctx sdk.Context, event string, data map[string]any) error {\n")
+	main.WriteString("\t\t\tswitch event {\n")
+	for _, event := range eventNames {
+		export := events[event]
+		if !knownExport(export, exports) {
+			continue
+		}
+		if event == "*" {
+			main.WriteString(fmt.Sprintf("\t\t\tdefault:\n\t\t\t\tgen.%s()\n", export))
+			continue
+		}
+		main.WriteString(fmt.Sprintf("\t\t\tcase %q:\n\t\t\t\tgen.%s()\n", event, export))
+	}
+	main.WriteString("\t\t\t}\n\t\t\treturn nil\n\t\t})\n")
+	main.WriteString("\t\treturn nil\n\t}); err != nil {\n")
+	main.WriteString("\t\tfmt.Fprintln(os.Stderr, err)\n\t\tos.Exit(1)\n\t}\n}\n")
+	return os.WriteFile(filepath.Join(root, "main.go"), []byte(main.String()), 0o644)
+}
+
+func sortedStringKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func knownExport(name string, exports []string) bool {
+	for _, export := range exports {
+		if export == name {
+			return true
+		}
+	}
+	return false
+}
+
+// ts2goModuleVersion returns the module version the generated go.mod requires
+// for github.com/dusti/ts2go. The module is replaced by a local path, so the
+// version only needs to be a syntactically valid one; reading it from the
+// compiler binary would need the go tool on PATH, which a stripped host does
+// not have.
+func ts2goModuleVersion() (string, error) {
+	return "v0.0.0", nil
+}
+
+// copyDirContents copies a source tree into a temporary build directory.
+func copyDirContents(src, dst string, skip map[string]bool) error {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if skip[entry.Name()] {
+			continue
+		}
+		from := filepath.Join(src, entry.Name())
+		to := filepath.Join(dst, entry.Name())
+		if entry.IsDir() {
+			if err := os.MkdirAll(to, 0o755); err != nil {
+				return err
+			}
+			if err := copyDirContents(from, to, skip); err != nil {
+				return err
+			}
+			continue
+		}
+		data, err := os.ReadFile(from)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(to, data, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// findPackageRoot walks up from a package entry file to the nearest package.json.
+// Published sources can live outside the declared dist directory.
+func findPackageRoot(entry string) string {
+	dir := filepath.Dir(entry)
+	for {
+		if fileExists(filepath.Join(dir, "package.json")) {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return filepath.Dir(entry)
+		}
+		dir = parent
+	}
+}
+
+// tsSourceForNodeEntry maps a published JavaScript entrypoint back to the
+// TypeScript source shipped beside it. npm packages commonly declare a dist
+// entry while shipping their sources; the source map is the package's own
+// statement of which source produced that entry.
+func tsSourceForNodeEntry(srcDir, entry string) string {
+	if !strings.HasSuffix(strings.ToLower(entry), ".js") {
+		return entry
+	}
+	mapPath := entry + ".map"
+	data, err := os.ReadFile(mapPath)
+	if err != nil {
+		return entry
+	}
+	var sourceMap struct {
+		Sources []string `json:"sources"`
+	}
+	if err := json.Unmarshal(data, &sourceMap); err != nil {
+		return entry
+	}
+	for _, source := range sourceMap.Sources {
+		if source == "" || strings.HasPrefix(source, "webpack:") {
+			continue
+		}
+		candidate := filepath.Clean(filepath.Join(filepath.Dir(entry), filepath.FromSlash(source)))
+		if rel, err := filepath.Rel(srcDir, candidate); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() && strings.HasSuffix(candidate, ".ts") {
+			return candidate
+		}
+	}
+	return entry
+}

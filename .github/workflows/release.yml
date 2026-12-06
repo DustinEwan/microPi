@@ -102,7 +102,7 @@ jobs:
           ext=""
           [ "$GOOS" = windows ] && ext=.exe
           mkdir -p dist
-          go build -trimpath -buildvcs=false \
+          go build -trimpath -buildvcs=false -tags pig_strip_node_extensions \
             -ldflags "-s -w -X github.com/MichaelKinsy/PiG/coding/cli.Build=${GITHUB_SHA}" \
             -o "dist/upi-$GOOS-$GOARCH$ext" ./cmd/upi
       - name: Run it

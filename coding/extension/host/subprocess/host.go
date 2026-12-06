@@ -6002,18 +6002,8 @@ func buildExtCommandSelected(
 		}
 		return linkerexec.CommandContext(ctx, toolchain.PythonExecutable(goos, lookPath), binPath)
 	}
-	if cmd, ok := nodeLauncherCommand(ctx, binPath, sel); ok {
-		return cmd
-	}
-	// Windows cannot execute a script, so a Node script standalone runs through
-	// node there; elsewhere its shebang selects the interpreter.
-	if runtimeLanguage == "node" && goos == "windows" {
-		node, err := lookPath("node")
-		if err != nil {
-			node = "node"
-		}
-		return linkerexec.CommandContext(ctx, node, binPath)
-	}
+	// Node launcher execution is removed: extensions are native binaries.
+	_ = sel
 	return linkerexec.CommandContext(ctx, binPath)
 }
 

@@ -1,0 +1,20 @@
+{
+  "entry": "index.ts",
+  "include": [
+    "host.ts",
+    "index.ts"
+  ],
+  "outDir": "generated",
+  "module": "example.com/pig/ts2go/dev-prompt-url",
+  "strict": true,
+  "library": true,
+  "package": "generated",
+  "hostImport": "github.com/MichaelKinsy/PiG/lib/ts2goext",
+  "hostPackage": "ts2goext",
+  "hostABI": "micropi/v1",
+  "events": {
+    "before_agent_start": "BeforeAgentStart",
+    "session_switch": "SessionSwitch",
+    "session_start": "SessionStart"
+  }
+}

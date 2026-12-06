@@ -8,6 +8,14 @@ All notable public changes to PiG will be recorded in this file.
 
 ## [Unreleased]
 
+### Upgrading
+
+- µPi no longer runs TypeScript/JavaScript extensions in a Node sidecar. An extension directory must contain `ts2go.json` and compile with `ts2go`; `upi install --validate-only` reports the exact fix when the file is missing. `upi extension init --lang typescript` scaffolds a ts2go extension. Release binaries are built with `pig_strip_node_extensions`, so they carry no embedded Node runtime.
+
+### Changed
+
+- TypeScript extensions installed through `upi install` compile to native Go extension binaries through ts2go. The shipped example extensions use this path; their original Node sources remain only as hidden `.node/` reference copies. The `upi` binary embeds the Go modules the generated extension needs, so builds need neither a µPi/ts2go source checkout nor module-proxy access.
+
 ## [0.8.0] - 2026-11-24
 
 ### Upgrading

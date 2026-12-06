@@ -111,7 +111,7 @@ func stripHelpLine(line string) (string, bool) {
 
 // stripHelpExtensionInit lists only the extension languages whose SDK this process has.
 func stripHelpExtensionInit(line string) (string, bool) {
-	const all = "Create a Go, Python, Rust, or Lisp extension"
+	const all = "Create a Go, Python, Rust, Lisp, or ts2go extension"
 	var languages []string
 	for _, sdk := range []struct{ id, language string }{
 		{pigstrip.ExtensionSDKGo, "Go"}, {pigstrip.ExtensionSDKPython, "Python"}, {pigstrip.ExtensionSDKRust, "Rust"}, {pigstrip.ExtensionSDKLisp, "Lisp"},

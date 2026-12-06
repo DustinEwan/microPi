@@ -188,6 +188,8 @@ func packageNamespace(cfg ExtConfig) string {
 // standalone Node script (an exact executable) always stays isolated,
 // matching every other language's standalone form.
 func isPackableNode(cfg ExtConfig) bool {
+	// ts2go compiles to a native binary and never joins the Node cell; its
+	// language token is distinct from "node".
 	return isShareableIsolation(cfg.Isolation) &&
 		cfg.RuntimeKind == "subprocess" && cfg.RuntimeLanguage == "node" &&
 		cfg.EntrypointKind == "factory" && cfg.Source != ""

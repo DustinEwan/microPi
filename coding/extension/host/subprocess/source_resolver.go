@@ -55,13 +55,13 @@ func ResolveExtConfigWithResolver(path, expectedName string, resolve extsource.R
 	// process (N8). definition.Packable stays false for node because that
 	// field also drives Piglet Binary fusibility, which Node components never
 	// support (they stay external, D19); packing and fusibility are separate
-	// questions here.
+	// questions here. ts2go compiles to a native binary and stays isolated.
 	if definition.Form == extsource.Factory && (definition.Packable || definition.Language == "node") {
 		config.Isolation = "shared-ok"
 	}
 	if definition.Form == extsource.Factory {
 		config.Source = definition.Root
-		if definition.Language == "node" {
+		if definition.Language == "node" || definition.Language == "ts2go" {
 			config.Source = path
 		}
 		return config, &definition, nil
@@ -110,6 +110,8 @@ func derivedSDKName(definition extsource.Definition) string {
 		return "pig-sdk-lisp"
 	case "node":
 		return "pi-node"
+	case "ts2go":
+		return "micropi/ts2go"
 	default:
 		return ""
 	}
