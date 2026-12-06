@@ -1,0 +1,1 @@
+fix(coding-agent): persist bash output on line truncation closes #2852

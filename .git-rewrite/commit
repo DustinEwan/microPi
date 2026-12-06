@@ -1,0 +1,6 @@
+tree 0d8383b7bf43d0242e9287d0586f2ef374cbc383
+parent 0c98d5a54a9e704997f9d29952e5ce810edae2d4
+author Mario Zechner <badlogicgames@gmail.com> 1775424529 +0200
+committer Mario Zechner <badlogicgames@gmail.com> 1775424529 +0200
+
+fix(coding-agent): persist bash output on line truncation closes #2852
