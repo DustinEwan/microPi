@@ -658,7 +658,6 @@ export default impl;
 	}
 }
 
-
 func TestTs2goBridgeDefaultReExportFromLocalFactory(t *testing.T) {
 	dir := t.TempDir()
 	entry := "index.ts"
@@ -687,5 +686,41 @@ func TestTs2goBridgeDefaultReExportFromLocalFactory(t *testing.T) {
 	}
 	if !strings.Contains(string(dep), "export const __pi_extension =") {
 		t.Fatalf("dependency factory was not rewritten: %s", string(dep))
+	}
+}
+
+func TestPiRewriteThemeCallsLeavesMemberAccessIntact(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "standalone theme receiver is rewritten",
+			in:   `box.addChild(new DynamicBorder((s: string) => theme.fg("accent", s)));`,
+			want: `box.addChild(new DynamicBorder((s: string) => __pi_fg("accent", s)));`,
+		},
+		{
+			name: "member access ctx.ui.theme is left intact",
+			in:   `ctx.ui.theme.fg("accent", s);`,
+			want: `ctx.ui.theme.fg("accent", s);`,
+		},
+		{
+			name: "thm shorthand is rewritten",
+			in:   `thm.fg("dim", s);`,
+			want: `__pi_fg("dim", s);`,
+		},
+		{
+			name: "unrelated identifier is not rewritten",
+			in:   `mytheme.fg("accent", s);`,
+			want: `mytheme.fg("accent", s);`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := piRewriteThemeCalls(tc.in); got != tc.want {
+				t.Errorf("piRewriteThemeCalls(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
 	}
 }

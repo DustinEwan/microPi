@@ -366,29 +366,6 @@ func rewritePiNamespaceBindings(source string) string {
 	return source
 }
 
-// piRewriteThemeCalls replaces theme member calls with a plain function call:
-// ts2go only recognizes methods on locally declared classes, not object
-// literals or ambient declarations. A function keeps the argument list intact.
-// piRewriteThemeCalls replaces theme member calls with a plain function call:
-// ts2go only recognizes methods on locally declared classes, not object
-// literals or ambient declarations. A function keeps the argument list intact.
-// piObjectMethod matches an object-literal method declaration. ts2go only
-// accepts shorthand and property assignments, so published extensions that use
-// method syntax are lowered to an equivalent arrow property.
-var piObjectMethod = regexp.MustCompile(`(?m)^([ \t]*)(?:async[ \t]+)?([A-Za-z_$][\w$]*)[ \t]*\(([^()]*)\)[ \t]*\{`)
-
-// rewritePiObjectMethods lowers object-literal methods only: the zero-indent
-// form is a class or function declaration and must stay untouched.
-func rewritePiObjectMethods(source string) string {
-	return piObjectMethod.ReplaceAllStringFunc(source, func(text string) string {
-		match := piObjectMethod.FindStringSubmatch(text)
-		if match == nil || strings.TrimSpace(match[1]) == "" {
-			return text
-		}
-		return match[1] + match[2] + ": function(" + match[3] + ") {"
-	})
-}
-
 // piClassDeclaration matches locally declared classes that extend a value
 // imported from an SDK package. ts2go rejects heritage clauses, so these are
 // lowered to a local class with a synthesized base value.
@@ -487,9 +464,16 @@ func rewritePiSpreadProperties(source string) string {
 	})
 }
 
+// piRewriteThemeCalls replaces theme member calls with a plain function call:
+// ts2go only recognizes methods on locally declared classes, not object
+// literals or ambient declarations. A function keeps the argument list intact.
 func piRewriteThemeCalls(source string) string {
 	source = regexp.MustCompile(`\bthm\.fg\(`).ReplaceAllString(source, "__pi_fg(")
-	return regexp.MustCompile(`\btheme\.fg\(`).ReplaceAllString(source, "__pi_fg(")
+	// A standalone `theme.fg(` receiver is rewritten to the __pi_fg helper, but a
+	// member access like `ctx.ui.theme.fg(` must be left alone: rewriting it would
+	// produce the invalid `ctx.ui.__pi_fg(`. Go regexp has no lookbehind, so a
+	// leading capture group enforces the non-dot boundary and is restored via ${1}.
+	return regexp.MustCompile(`(^|[^.\w])theme\.fg\(`).ReplaceAllString(source, "${1}__pi_fg(")
 }
 
 // rewritePiTUIConstruction lowers `new __pi_Text(...)` to the factory calls
