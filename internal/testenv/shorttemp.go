@@ -63,7 +63,14 @@ func MkdirShortTemp(prefix string) (string, error) {
 	if err := os.MkdirAll(base, 0o700); err != nil {
 		return "", err
 	}
-	return os.MkdirTemp(base, prefix)
+	// Clear out the roots a killed test binary left behind before making a new one, so a run
+	// that died does not keep eating the base directory the next run needs.
+	sweepStaleShortRootsOnce(base, prefix)
+	root, err := os.MkdirTemp(base, ownerPrefix(prefix))
+	if err != nil {
+		return "", err
+	}
+	return root, nil
 }
 
 // EvalSymlinks returns path with every symbolic link resolved (filepath.EvalSymlinks), failing t on error. Tests use it to build
