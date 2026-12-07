@@ -61,14 +61,9 @@ func buildTs2go(ctx context.Context, cacheRoot, srcDir, outPath, name string) er
 
 	stageSource := srcDir
 	if info, err := os.Stat(srcDir); err == nil && !info.IsDir() {
-		root := findPackageRoot(srcDir)
-		if mapped := tsSourceForNodeEntry(root, srcDir); mapped != srcDir {
-			stageSource = filepath.Dir(mapped)
-		} else {
-			stageSource = root
-		}
+		stageSource = ts2goStageRoot(srcDir)
 	}
-	if err := copyDirContents(stageSource, workDir, map[string]bool{".ts2go-build": true}); err != nil {
+	if err := stageTs2goSource(stageSource, workDir); err != nil {
 		return fmt.Errorf("stage ts2go source: %w", err)
 	}
 	configPath := filepath.Join(workDir, "ts2go.json")
@@ -78,8 +73,10 @@ func buildTs2go(ctx context.Context, cacheRoot, srcDir, outPath, name string) er
 		if info, statErr := os.Stat(srcDir); statErr == nil && !info.IsDir() {
 			if mapped := tsSourceForNodeEntry(findPackageRoot(srcDir), srcDir); mapped != srcDir {
 				entryRel, _ = filepath.Rel(stageSource, mapped)
-			} else if resolved, err := resolveNodeEntrypoint(findPackageRoot(srcDir)); err == nil {
-				entryRel, _ = filepath.Rel(stageSource, resolved)
+			} else if !strings.HasSuffix(strings.ToLower(srcDir), ".ts") {
+				if resolved, err := resolveNodeEntrypoint(findPackageRoot(srcDir)); err == nil {
+					entryRel, _ = filepath.Rel(stageSource, resolved)
+				}
 			}
 		} else if resolved, err := resolveNodeEntrypoint(srcDir); err == nil {
 			entryRel, _ = filepath.Rel(srcDir, resolved)
@@ -381,6 +378,39 @@ func findPackageRoot(entry string) string {
 		}
 		dir = parent
 	}
+}
+
+// ts2goStageRoot returns the path staged for a single-file entry: a
+// source-mapped JS entry stages the mapped TS source's directory, a
+// standalone TypeScript extension stages its entry file itself, and any
+// other entry stages the nearest package root.
+func ts2goStageRoot(entry string) string {
+	root := findPackageRoot(entry)
+	if mapped := tsSourceForNodeEntry(root, entry); mapped != entry {
+		return filepath.Dir(mapped)
+	}
+	if strings.HasSuffix(strings.ToLower(entry), ".ts") {
+		return entry
+	}
+	return root
+}
+
+// stageTs2goSource stages stage (a file or a directory) into workDir. The
+// ts2go bridge compiles every .ts file it is given, so a standalone
+// TypeScript extension stages only its entry file: a package's shared
+// extensions/ directory holds one file per extension, and staging siblings
+// would merge unrelated extensions into one package (redeclared symbols),
+// while staging the nearest package root would drag the whole package into
+// the compiler (755 files for coding-agent), OOMing or hanging it.
+func stageTs2goSource(stage, workDir string) error {
+	if info, err := os.Stat(stage); err == nil && !info.IsDir() {
+		data, err := os.ReadFile(stage)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(workDir, filepath.Base(stage)), data, 0o644)
+	}
+	return copyDirContents(stage, workDir, map[string]bool{".ts2go-build": true})
 }
 
 // tsSourceForNodeEntry maps a published JavaScript entrypoint back to the
