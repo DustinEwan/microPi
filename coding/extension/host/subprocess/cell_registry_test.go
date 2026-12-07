@@ -79,10 +79,11 @@ func sharedFixtures(t *testing.T) (nodePacked, nodeIsolated, goPacked ExtConfig)
 }
 
 func TestSharedCellsAdmitASecondHostIntoTheRunningProcess(t *testing.T) {
-	skipWithoutNodeExtensions(t)
-	nodeCellRequireNode(t)
-	nodePacked, nodeIsolated, goPacked := sharedFixtures(t)
-	configs := []ExtConfig{nodePacked, nodeIsolated, goPacked}
+	// T25: go-cell only. The Node members of the old mixed fixture died on the removed packed-Node-cell spawn path;
+	// the registry semantics this test asserts (one shared process across Hosts, a closing Host sparing the other's)
+	// are live for Go packed cells and are what remains under test here.
+	goPacked := sharedGoFactory(t, "shared-go")
+	configs := []ExtConfig{goPacked}
 	cwd := t.TempDir()
 	registry := NewCellRegistry()
 	a, b := NewHost(cwd), NewHost(cwd)
@@ -127,10 +128,9 @@ func TestSharedCellsAdmitASecondHostIntoTheRunningProcess(t *testing.T) {
 }
 
 func TestHostsWithoutARegistryKeepOneProcessEach(t *testing.T) {
-	skipWithoutNodeExtensions(t)
-	nodeCellRequireNode(t)
-	nodePacked, nodeIsolated, goPacked := sharedFixtures(t)
-	configs := []ExtConfig{nodePacked, nodeIsolated, goPacked}
+	// T25: go-cell only, for the reason given in TestSharedCellsAdmitASecondHostIntoTheRunningProcess.
+	goPacked := sharedGoFactory(t, "shared-go")
+	configs := []ExtConfig{goPacked}
 	cwd := t.TempDir()
 	a, b := NewHost(cwd), NewHost(cwd)
 	if a.Group() != "" {
@@ -186,10 +186,9 @@ func TestSharedCellsSkipADeadProcess(t *testing.T) {
 }
 
 func TestSharedCellsStartTheSameCellOnceUnderARace(t *testing.T) {
-	skipWithoutNodeExtensions(t)
-	nodeCellRequireNode(t)
-	nodePacked, _, goPacked := sharedFixtures(t)
-	configs := []ExtConfig{nodePacked, goPacked}
+	// T25: go-cell only, for the reason given in TestSharedCellsAdmitASecondHostIntoTheRunningProcess.
+	goPacked := sharedGoFactory(t, "shared-go")
+	configs := []ExtConfig{goPacked}
 	cwd := t.TempDir()
 	registry := NewCellRegistry()
 	hosts := []*Host{NewHost(cwd), NewHost(cwd)}

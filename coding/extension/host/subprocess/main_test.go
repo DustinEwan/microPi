@@ -7,13 +7,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/MichaelKinsy/PiG/internal/testenv"
 )
 
 const (
-	nodePreflightHelperFIFOEnv  = "PIG_TEST_NODE_PREFLIGHT_FIFO"
 	fakeProviderBridgeNodeEnv   = "PIG_TEST_FAKE_PROVIDER_BRIDGE_NODE"
 	fakeProviderBridgeScriptEnv = "PIG_TEST_FAKE_PROVIDER_BRIDGE_SCRIPT"
 )
@@ -24,21 +22,6 @@ func TestMain(m *testing.M) {
 	maybeRunHarnessTestHelper()
 	// µPi: tests use the per-home runtime cache unless one opts into the runtime beside the executable (node_runtime_shared_test.go).
 	_ = os.Setenv("UPI_NODE_RUNTIME_SHARED", "off")
-	if fifoPath := os.Getenv(nodePreflightHelperFIFOEnv); fifoPath != "" {
-		fifo, err := os.OpenFile(fifoPath, os.O_WRONLY, 0)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "open Node preflight test FIFO:", err)
-			os.Exit(2)
-		}
-		if _, err := fmt.Fprintln(fifo, os.Getpid()); err != nil {
-			fmt.Fprintln(os.Stderr, "signal Node preflight test parent:", err)
-			os.Exit(2)
-		}
-		_ = fifo.Close()
-		for {
-			time.Sleep(time.Hour)
-		}
-	}
 	if nodePath := os.Getenv(fakeProviderBridgeNodeEnv); nodePath != "" {
 		// `pig provider-bridge` stand-in: the shim spawns PIG_HARNESS_BINARY directly, and Windows runs only executables, not `#!/bin/sh` scripts.
 		script := os.Getenv(fakeProviderBridgeScriptEnv)

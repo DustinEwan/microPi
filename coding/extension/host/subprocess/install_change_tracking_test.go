@@ -3,8 +3,6 @@
 package subprocess
 
 import (
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,50 +23,6 @@ func trackedUnder(t *testing.T, root string) []string {
 		}
 	}
 	return found
-}
-
-func TestHostTracksTheNodeCellItStarts(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Fatalf("node is required for the extension fixture: %v", err)
-	}
-	installchange.Record()
-	fixture, err := filepath.Abs(filepath.Join("testdata", "ctx-mode.mjs"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	configRoot := t.TempDir()
-	t.Setenv("PIG_HOME", configRoot)
-	h := NewHost(t.TempDir())
-	t.Cleanup(func() { h.Shutdown("test done") })
-	h.SetConfigLoader(func() ([]ExtConfig, error) {
-		return []ExtConfig{{Name: "ctx-mode", Source: fixture, Enabled: true}}, nil
-	})
-	if trackedUnder(t, configRoot) != nil {
-		t.Fatal("a file was tracked before any extension started")
-	}
-	if loaded, err := h.Reload(t.Context()); err != nil || len(loaded) != 1 {
-		t.Fatalf("reload = %d extensions, %v", len(loaded), err)
-	}
-	tracked := trackedUnder(t, configRoot)
-	if len(tracked) == 0 {
-		t.Fatal("the started node cell was not tracked")
-	}
-	for _, path := range tracked {
-		if _, err := os.Stat(path); err != nil {
-			t.Errorf("tracked cell file: %v", err)
-		}
-	}
-	// Another pig prunes the cache: the next check names the missing file. That pig could only prune cell files no running
-	// cell holds open (Windows refuses to delete a file a live process has open), so stop this host's cell and wait for it to
-	// release its cache usage lease first (Shutdown reaps every process before it returns).
-	h.Shutdown("prune the cell cache")
-	if err := os.RemoveAll(filepath.Join(configRoot, "cache")); err != nil {
-		t.Fatal(err)
-	}
-	change := installchange.Detect()
-	if change == nil || change.Kind != installchange.FilesPruned {
-		t.Fatalf("a pruned cache reported %+v, want %q", change, installchange.FilesPruned)
-	}
 }
 
 func TestHostTracksThePackedGoCellItStarts(t *testing.T) {
