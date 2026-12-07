@@ -27,7 +27,11 @@ func CollectPackageResourceItems(root string, pkg ConfiguredPackage, inspect boo
 	}
 	// package-manager.ts:1377-1384: a local directory with no filter that collectPackageResources finds no resources in is
 	// itself one enabled extension whose base directory and package root are the directory.
-	if statErr == nil && stat.IsDir() && !pkg.Source.Filtered() && DetectSourceKind(pkg.Source.Source) == "local" && !packagecontent.DescribesResources(root) {
+	// D57 narrowed (session decision 2026-12-07): an installed npm or Git root that resolves to a ts2go extension
+	// contributes itself the same way, so the root reaches the ts2go builder instead of loading nothing. A provable
+	// Go, Rust, or Python root is refused at install and contributes nothing here.
+	if statErr == nil && stat.IsDir() && !pkg.Source.Filtered() && !packagecontent.DescribesResources(root) &&
+		(DetectSourceKind(pkg.Source.Source) == "local" || rootIsTs2goExtension(root)) {
 		items, _ := ApplyPackageAutoloadStates(pkg, []tui.ResourceItem{{
 			Path: root, Enabled: true, ResourceType: tui.ResourceExtensions, Scope: pkg.Scope, Origin: "package",
 			Source: pkg.Source.Source, BaseDir: root, PackageRoot: root,
@@ -357,6 +361,17 @@ func InstalledPathForConfiguredSource(cwd, agentDir string, sm *codingagent.Sett
 
 func IsProjectPackageDelta(pkg codingagent.PackageSource) bool {
 	return pkg.Autoload != nil && !*pkg.Autoload
+}
+
+// rootIsTs2goExtension reports whether root is a standalone TypeScript extension root: a ts2go.json directory whose
+// one TypeScript entrypoint the ts2go resolver proves. Such a root loads as one extension and routes to the ts2go
+// builder (D57 narrowed). A plain npm library has no ts2go.json, so it never loads as an extension here.
+func rootIsTs2goExtension(root string) bool {
+	if _, err := os.Stat(filepath.Join(root, "ts2go.json")); err != nil {
+		return false
+	}
+	definition, err := extsource.Resolve(root)
+	return err == nil && definition.Language == "ts2go"
 }
 
 // IsWithin is resource-loader.ts isUnderPath on the resolved path: the root itself, or a path under it, where a root that already ends in a separator (a drive or filesystem root) is not given another.

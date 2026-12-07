@@ -587,3 +587,55 @@ func TestResolveAcceptsPlainTypeScriptWithoutTs2goConfig(t *testing.T) {
 		})
 	}
 }
+
+// T21 regression (D57 narrowed review): ts2go.json must not hide a provable
+// Go, Rust, or Python root. Before the guard, detectLanguages returned
+// ["ts2go"] whenever ts2go.json existed, so a mixed-manifest root resolved to
+// ts2go and installed through the D57 exemption instead of keeping its real
+// language's refusal. package.json is not a competing language here: a
+// standalone TypeScript extension carries both, and still resolves to ts2go
+// (TestResolveTs2goDirectoryAndDirectSource).
+func TestResolveTs2goManifestDoesNotHideOtherLanguages(t *testing.T) {
+	t.Run("go", func(t *testing.T) {
+		root := t.TempDir()
+		writeSourceTestFile(t, filepath.Join(root, "ts2go.json"), `{"entry":"index.ts"}`)
+		writeSourceTestFile(t, filepath.Join(root, "index.ts"), "export default function extension(pi) {}\n")
+		writeSourceTestFile(t, filepath.Join(root, "go.mod"), "module demoext\n\ngo 1.26\n")
+		writeSourceTestFile(t, filepath.Join(root, "main.go"), "package main\n\nfunc main() {}\n")
+		def, err := Resolve(root)
+		if err != nil {
+			t.Fatalf("Resolve: %v", err)
+		}
+		if def.Language != "go" {
+			t.Fatalf("Resolve = %+v; a ts2go.json must not hide a Go root", def)
+		}
+	})
+	t.Run("rust", func(t *testing.T) {
+		root := t.TempDir()
+		writeSourceTestFile(t, filepath.Join(root, "ts2go.json"), `{"entry":"index.ts"}`)
+		writeSourceTestFile(t, filepath.Join(root, "index.ts"), "export default function extension(pi) {}\n")
+		writeSourceTestFile(t, filepath.Join(root, "Cargo.toml"), "[package]\nname = \"demoext\"\n")
+		writeSourceTestFile(t, filepath.Join(root, "src", "main.rs"), "fn main() {}\n")
+		def, err := Resolve(root)
+		if err != nil {
+			t.Fatalf("Resolve: %v", err)
+		}
+		if def.Language != "rust" {
+			t.Fatalf("Resolve = %+v; a ts2go.json must not hide a Rust root", def)
+		}
+	})
+	t.Run("python", func(t *testing.T) {
+		root := t.TempDir()
+		writeSourceTestFile(t, filepath.Join(root, "ts2go.json"), `{"entry":"index.ts"}`)
+		writeSourceTestFile(t, filepath.Join(root, "index.ts"), "export default function extension(pi) {}\n")
+		writeSourceTestFile(t, filepath.Join(root, "pyproject.toml"), "[project]\nname = \"demoext\"\n")
+		writeSourceTestFile(t, filepath.Join(root, "demoext.py"), "def new_extension() -> Extension:\n    return None\n")
+		def, err := Resolve(root)
+		if err != nil {
+			t.Fatalf("Resolve: %v", err)
+		}
+		if def.Language != "python" {
+			t.Fatalf("Resolve = %+v; a ts2go.json must not hide a Python root", def)
+		}
+	})
+}
