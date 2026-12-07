@@ -30,10 +30,14 @@ func generate(out, libDir, ts2goRoot string) error {
 		"pig/go.mod":   []byte("module github.com/MichaelKinsy/PiG\n\ngo 1.27.0\n"),
 		"ts2go/go.mod": []byte("module github.com/DustinEwan/ts2go\n\ngo 1.26\n"),
 	}
-	if err := addFile(files, "pig/lib/ts2goext/ts2goext.go", "lib/ts2goext/ts2goext.go"); err != nil {
-		return err
-	}
-	if err := addFile(files, "pig/lib/ts2goext/pi_api.go", "lib/ts2goext/pi_api.go"); err != nil {
+	// Embed every top-level lib/ts2goext source file so generated extensions
+	// can resolve the full host ABI (T14 added the node builtin coverage
+	// files; the previous hardcoded pair went stale the moment they landed).
+	// Test files and subpackages (pisdk) are not part of the generated
+	// extension build and stay out.
+	if err := addTree(files, "pig/lib/ts2goext", "lib/ts2goext", func(path string) bool {
+		return !strings.Contains(path, "/") && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go")
+	}); err != nil {
 		return err
 	}
 	if err := addTree(files, "sdk", "extensions/sdk", func(path string) bool { return true }); err != nil {
