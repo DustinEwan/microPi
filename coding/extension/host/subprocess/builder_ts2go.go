@@ -74,12 +74,20 @@ func buildTs2go(ctx context.Context, cacheRoot, srcDir, outPath, name string) er
 		if info, statErr := os.Stat(srcDir); statErr == nil && !info.IsDir() {
 			if mapped := tsSourceForNodeEntry(findPackageRoot(srcDir), srcDir); mapped != srcDir {
 				entryRel, _ = filepath.Rel(stageSource, mapped)
-			} else if !strings.HasSuffix(strings.ToLower(srcDir), ".ts") {
+			} else if !isSingleFileEntry(srcDir) {
 				if resolved, err := resolveNodeEntrypoint(findPackageRoot(srcDir)); err == nil {
 					entryRel, _ = filepath.Rel(stageSource, resolved)
 				}
 			}
-		} else if resolved, err := resolveNodeEntrypoint(srcDir); err == nil {
+		} else {
+			// A directory entry resolves through its package manifest. When
+			// resolution fails, report that stable error instead of falling
+			// through to a rename of the directory's own name, which can only
+			// fail and leaks the temporary workDir path into the message.
+			resolved, err := resolveNodeEntrypoint(srcDir)
+			if err != nil {
+				return err
+			}
 			entryRel, _ = filepath.Rel(srcDir, resolved)
 		}
 		if !strings.HasSuffix(strings.ToLower(entryRel), ".ts") {
@@ -387,26 +395,36 @@ func findPackageRoot(entry string) string {
 
 // ts2goStageRoot returns the path staged for a single-file entry: a
 // source-mapped JS entry stages the mapped TS source's directory, a
-// standalone TypeScript extension stages its entry file itself, and any
-// other entry stages the nearest package root.
+// standalone single-file extension (.ts, .mjs, .cjs) stages its entry file
+// itself, and any other entry stages the nearest package root.
 func ts2goStageRoot(entry string) string {
 	root := findPackageRoot(entry)
 	if mapped := tsSourceForNodeEntry(root, entry); mapped != entry {
 		return filepath.Dir(mapped)
 	}
-	if strings.HasSuffix(strings.ToLower(entry), ".ts") {
+	if isSingleFileEntry(entry) {
 		return entry
 	}
 	return root
 }
 
+// isSingleFileEntry reports whether entry is a standalone single-file
+// extension entry (.ts, .mjs or .cjs) that stages as its own file. Bare .js
+// entries keep package-root staging: their source maps and package
+// entrypoints are resolved against the package.
+func isSingleFileEntry(entry string) bool {
+	lower := strings.ToLower(entry)
+	return strings.HasSuffix(lower, ".ts") || strings.HasSuffix(lower, ".mjs") || strings.HasSuffix(lower, ".cjs")
+}
+
 // stageTs2goSource stages stage (a file or a directory) into workDir. The
 // ts2go bridge compiles every .ts file it is given, so a standalone
-// TypeScript extension stages only its entry file: a package's shared
-// extensions/ directory holds one file per extension, and staging siblings
-// would merge unrelated extensions into one package (redeclared symbols),
-// while staging the nearest package root would drag the whole package into
-// the compiler (755 files for coding-agent), OOMing or hanging it.
+// single-file extension (.ts, .mjs, .cjs) stages only its entry file: a
+// package's shared extensions/ directory holds one file per extension, and
+// staging siblings would merge unrelated extensions into one package
+// (redeclared symbols), while staging the nearest package root would drag
+// the whole package into the compiler (755 files for coding-agent), OOMing
+// or hanging it.
 func stageTs2goSource(stage, workDir string) error {
 	if info, err := os.Stat(stage); err == nil && !info.IsDir() {
 		data, err := os.ReadFile(stage)

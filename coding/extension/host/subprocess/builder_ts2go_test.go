@@ -211,3 +211,61 @@ func TestWriteTs2goModuleQuotesReplacePathsWithSpaces(t *testing.T) {
 		t.Errorf("generated go.mod is missing replace %q:\n%s", path, data)
 	}
 }
+
+func TestTs2goStageRootScopesSingleFileJSExtensions(t *testing.T) {
+	dir := t.TempDir()
+	// A package.json ancestor so findPackageRoot would otherwise win.
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"pkg"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ext.mjs", "ext.cjs"} {
+		entry := filepath.Join(dir, name)
+		if err := os.WriteFile(entry, []byte("export default function() {}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := ts2goStageRoot(entry); got != entry {
+			t.Errorf("ts2goStageRoot(%s) = %q, want the entry file itself", name, got)
+		}
+	}
+	// Bare .js keeps package-root staging (invariant).
+	js := filepath.Join(dir, "ext.js")
+	if err := os.WriteFile(js, []byte("export default function() {}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ts2goStageRoot(js); got != dir {
+		t.Errorf("ts2goStageRoot(bare js) = %q, want package root %q", got, dir)
+	}
+}
+
+func TestTs2goDirectoryEntryWithMissingDeclaredEntryFailsStably(t *testing.T) {
+	// A dummy ts2go on PATH keeps buildTs2go from extracting the embedded
+	// toolchain; the failure happens at entry resolution, before the
+	// compiler runs.
+	binDir := t.TempDir()
+	dummy := filepath.Join(binDir, "ts2go")
+	if err := os.WriteFile(dummy, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	cacheRoot := t.TempDir()
+	pkg := filepath.Join(cacheRoot, "pkg")
+	if err := os.MkdirAll(pkg, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The declared entry is deliberately absent: the package was never built.
+	if err := os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"name":"pkg","pi":{"extensions":["./entry.mjs"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	err := buildTs2go(t.Context(), cacheRoot, pkg, filepath.Join(cacheRoot, "out"), "pkg")
+	if err == nil {
+		t.Fatal("buildTs2go succeeded; want a resolution error")
+	}
+	if !strings.Contains(err.Error(), "build the package first") {
+		t.Errorf("error = %q, want the stable resolution message", err)
+	}
+	if strings.Contains(err.Error(), "ts2go-src-") {
+		t.Errorf("error leaks the temporary workDir path: %q", err)
+	}
+}
