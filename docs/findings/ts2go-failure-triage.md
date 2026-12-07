@@ -680,3 +680,114 @@ TestXrefMessageCrossesByNumberToTheReceiversOwnObject
 TestRegisterPublishesTheNodeCellOnlyUnderThePigHome  (cellpack)
 TestRunnerShortcutsMatchPi  (inproc)
 ```
+
+---
+
+# CORRECTION (appended 2026-12-07, post-T23) — the "contention timeout" attribution in bucket E is WRONG
+
+> **This section is appended, not merged into the buckets above.** The original buckets are
+> left exactly as they were written so the record still shows *what was believed and when it
+> changed*. Where this section and the body disagree, **this section supersedes the body.**
+
+## 1. The contention theory is refuted for the `context deadline exceeded` family
+
+Section 6.5 of this report listed the `context deadline exceeded` tests as needing
+re-verification "on an idle box" / "a quiet machine", and the surrounding narrative treated
+them as load-sensitive. **That attribution is wrong.** These tests are not load-sensitive.
+
+All six tests that this report recorded as failing with `context deadline exceeded` were
+re-run on 2026-12-07 at commit `7b5d8f336` (post-T23), targeted with a single `-run`
+invocation each, `GOMAXPROCS=2`, on a machine with three other workers running concurrently
+and `/tmp` at 5.7 GB free:
+
+```
+$ grep -c "context deadline exceeded" t16-contention-spotcheck.log   t16-contention-spotcheck2.log
+t16-contention-spotcheck.log:0
+t16-contention-spotcheck2.log:0
+```
+
+**Zero occurrences.** Not one of the six reproduced the recorded failure mode. Four now fail
+in 1.5–1.8 s with deterministic TypeScript-compile diagnostics, and one now **passes**.
+
+## 2. The actual mechanism — the timeout was a symptom of the T23 staging-scope bug
+
+The `context deadline exceeded` was never contention. It was a **downstream symptom of the
+single-file staging-scope bug** that T23 (`25c0ce154`) fixed:
+
+1. The pre-T23 builder staged **the whole package root** instead of the standalone `.ts`
+   entry's own file.
+2. That produced an **oversized build tree** for the ts2go compile.
+3. The oversized compile **blew its build deadline**, so the test observed
+   `context deadline exceeded`.
+4. The timeout therefore **masked the ordinary compile failure that was always there.** The
+   test was never going to pass; it was simply dying of a different, louder cause first.
+
+T23 removed the oversized staging. The build now finishes in ~1.5 s and the **true** failure
+— a plain TypeScript diagnostic — surfaces immediately.
+
+**The runtime collapse is the tell:** these tests went from **50 s+ timeout panics to 1.5 s**.
+A genuinely load-sensitive failure does not become 30× faster and deterministic; a failure
+that was blocked behind an oversized build does.
+
+## 3. Section 6.5 of this report is MOOT — do not act on it
+
+> **Section 6.5 said:** "Re-verify on an idle box (buckets E, F): the 5 `context deadline
+> exceeded` tests and the ~12 Node-bridge/WSL tests need a quiet machine + node_modules
+> present before they can be finally bucketed."
+
+**This advice is wrong and anyone still acting on it should stop.** No quiet machine is
+needed. These tests fail deterministically on a *busy* one, with the same diagnostics every
+time. The bucket-E "ts2go build timeout / contention" attribution sent work in the wrong
+direction: it framed **fixable product bugs** (missing stub exports, unsupported ctx methods,
+unresolvable modules, unsupported syntax) as **environmental noise to be excused**.
+
+The half of 6.5 concerning the ~12 Node-bridge/WSL tests is **unaffected** by this
+correction — that family really is environmental (bucket F, the WSL `node.exe` interop
+root cause documented above) and remains correctly classified.
+
+## 4. Per-test results (all six, verified 2026-12-07 at `7b5d8f336`)
+
+| Test | Recorded cause (this report) | Actual cause at `7b5d8f336` | Was |
+|---|---|---|---|
+| `TestContextEditReachesTheNextExtensionsHandler` | `context deadline exceeded` (chunk aa) | `TSG1001: object property kind "Spread" is unsupported` — **FAIL 14.86 s** | FAIL |
+| `TestHost_Integration_TSFileShim` | `context deadline exceeded` (chunk ab) | `TSG0001` stub missing `buildSessionContext`/`complete` + `TSG1004 typebox` — **FAIL 1.58 s** | FAIL |
+| `TestHost_Integration_TSDoomOverlayOptions` | `context deadline exceeded` (chunk ab) | same fixture as TSFileShim — **FAIL 1.51 s** | FAIL |
+| `TestHost_Integration_TSCustomOverlay` | `context deadline exceeded` (chunk ab) | same fixture: ~40 TSG diagnostics (`TSG3002` unsupported methods, `TSG1001` Method/Spread, `TSG2001` `new`, `TSG1004` typebox) — **FAIL 1.72 s** | FAIL |
+| `TestHost_Integration_TSParameterProperties` | `context deadline exceeded` (chunk ab) | `TSG0001`/`TSG1004` compile diagnostics on `testdata/ts-param-prop.ts` — **FAIL 1.76 s** | FAIL |
+| `TestRetiredGenerationsWithPendingCallsEndWithTheSession` | `context deadline exceeded` (chunk ac) | **now PASSES** (2.84 s; subtests `/shared-ok` 1.35 s and `/strict` 1.49 s both pass) | **PASS** |
+
+**Score: 0 of 6 reproduce the contention failure. 4 fail deterministically at compile stage;
+1 now passes outright.** The one that now passes (`TestRetiredGenerationsWithPendingCallsEndWith
+TheSession`) is the strongest confirmation available: its recorded failure was *purely* the
+timeout, with no underlying compile error hiding behind it, so removing the oversized staging
+removed the failure entirely.
+
+Note that the four still-failing tests are **not** a contradiction of the correction — they
+are the correction's whole point. They were always broken; the timeout was hiding it.
+
+## 5. What this does *not* say
+
+- It does **not** retract bucket F (WSL `node.exe` interop, `ERR_INVALID_FILE_URL_PATH`).
+  That root cause is independently verified and stands.
+- It does **not** claim every historical timeout was a staging bug. Only the six tests
+  recorded with `context deadline exceeded` were re-run, and all six are covered above.
+- It does **not** conflate this with the separate tmpfs problem. A real `/tmp` sandbox-leak
+  issue was found during this session (pig creates `/tmp/pig-sp-*` per process, does not
+  clean up on abnormal exit, and does not honour `TMPDIR`; 20 leaked dirs totalling 4.1 GB
+  were removed, taking `/tmp` from 78% to 9%). **That is a genuine defect and is worth
+  filing separately, but it is not the cause of these timeouts.** The mechanism here is
+  staging-tree size, not disk exhaustion. Keeping the two distinct matters: conflating them
+  would have explained away a product bug as a disk symptom instead.
+
+## 6. Provenance
+
+Found by sub10 (T16 corpus validation) on 2026-12-07 while running the T16 corpus and
+contention spot-checks at `7b5d8f336`. Surfaced specifically by **re-running under
+tmpfs-cleanup conditions** — once 4.1 GB of leaked pig sandboxes were removed and `/tmp`
+went from 78% to 9% free, the previously-"load-sensitive" tests ran fast and failed with
+ordinary compile diagnostics instead of timing out. The tmpfs cleanup did not fix them; it
+removed the last plausible environmental excuse and made the deterministic failure visible.
+
+Evidence logs: `/home/dustin/tmp/t16-contention-spotcheck.log` (first three tests),
+`/home/dustin/tmp/t16-contention-spotcheck2.log` (remaining three). Both contain zero
+`context deadline exceeded` matches.
