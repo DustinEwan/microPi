@@ -63,26 +63,20 @@ func TestBuildExtCommand_PythonFallback(t *testing.T) {
 	}
 }
 
-// Windows cannot execute a script, so a Node script standalone runs through
-// node there, as a Python standalone runs through its interpreter. Elsewhere
-// the script is executed and its shebang selects the interpreter.
+// Node launcher execution is removed: every TypeScript/JavaScript extension
+// compiles to a native binary through ts2go, so a leftover "node" runtime
+// language executes its artifact directly like any other native binary.
 func TestBuildExtCommand_NodeScriptStandalone(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "run.mjs")
-	node := filepath.Join(dir, "node.exe")
 	lookPath := func(name string) (string, error) {
-		if name == "node" {
-			return node, nil
-		}
 		return "", exec.ErrNotFound
 	}
-	cmd := buildExtCommandForGOOS(context.Background(), script, "node", "windows", lookPath)
-	if cmd.Path != node || !slices.Equal(cmd.Args[1:], []string{script}) {
-		t.Fatalf("windows node standalone: Path=%q Args=%q, want %q %q", cmd.Path, cmd.Args, node, script)
-	}
-	cmd = buildExtCommandForGOOS(context.Background(), script, "node", "linux", lookPath)
-	if cmd.Path != script || len(cmd.Args) != 1 {
-		t.Fatalf("linux node standalone: Path=%q Args=%q, want the script itself", cmd.Path, cmd.Args)
+	for _, goos := range []string{"windows", "linux"} {
+		cmd := buildExtCommandForGOOS(context.Background(), script, "node", goos, lookPath)
+		if cmd.Path != script || !slices.Equal(cmd.Args, []string{script}) {
+			t.Fatalf("%s node standalone: Path=%q Args=%q, want the artifact itself", goos, cmd.Path, cmd.Args)
+		}
 	}
 }
 

@@ -110,7 +110,7 @@ func NewBuilderWithConfigRoot(cacheDir, configRoot string) *Builder {
 // Detection:
 //   - go.mod present → Go extension (go build)
 //   - Cargo.toml present → Rust extension (cargo build --release)
-//   - package.json / *.ts / *.js → Node/TypeScript extension (launcher script)
+//   - package.json / *.ts / *.js → TypeScript extension (ts2go transpiles to Go)
 //
 // The binary is cached at <cacheDir>/<name>-<hash>. If the hash matches an
 // existing cached binary, no build occurs (instant startup).
@@ -172,8 +172,6 @@ func (b *Builder) BuildContext(ctx context.Context, name, srcDir string) (*Build
 		// take a per-digest lock, so exactly one compiles and the rest reuse the
 		// published binary instead of racing on a shared cache path.
 		finalDir := filepath.Join(b.cacheDir, fileNameComponent(name)+"-"+hash)
-		// A Node launcher keeps a sibling <bin>.runtime/ tree next to the launcher;
-		// every other build type publishes a single self-contained binary.
 		if reuseOnly {
 			entry, ok := runtimecell.ReusePublishedArtifact(finalDir, runtimecell.EntryIdentity{InputDigest: hash, Artifact: extensionArtifactName(runtime.GOOS, buildType), Language: buildType})
 			if !ok || !fileExists(filepath.Join(finalDir, sdkFingerprintFile)) {
@@ -182,10 +180,6 @@ func (b *Builder) BuildContext(ctx context.Context, name, srcDir string) (*Build
 			return &BuildResult{BinaryPath: entry.ArtifactPath, Cached: true, Hash: hash, Language: buildType}, nil
 		}
 		artifactName := extensionArtifactName(runtime.GOOS, buildType)
-		var keepAlso []string
-		if buildType == "node" {
-			keepAlso = []string{artifactName + ".runtime"}
-		}
 		entry, err := runtimecell.PublishArtifact(ctx, finalDir, artifactName, hash, buildType, func(scratch string) (string, error) {
 			// Preflight the compiler toolchain before announcing a build, so a
 			// toolchain-less host gets actionable guidance instead of an opaque exec
@@ -205,10 +199,6 @@ func (b *Builder) BuildContext(ctx context.Context, name, srcDir string) (*Build
 				if err := buildRust(ctx, filepath.Dir(b.cacheDir), srcDir, out, stagedSDK); err != nil {
 					return "", err
 				}
-			case "node":
-				if err := buildNode(ctx, b.cacheDir, srcDir, out); err != nil {
-					return "", fmt.Errorf("node launcher: %w", err)
-				}
 			case "ts2go":
 				if err := buildTs2go(ctx, b.cacheDir, srcDir, out, name); err != nil {
 					return "", err
@@ -216,14 +206,12 @@ func (b *Builder) BuildContext(ctx context.Context, name, srcDir string) (*Build
 			}
 			// The compiler read the sources after the hash, past the wait for a peer's build and through its own compile. A
 			// source edited since is compiled into an artifact its digest does not describe, which the cache would serve for
-			// the original source once the edit is reverted. A Node launcher bakes no source.
-			if buildType != "node" {
-				if err := sourceUnchanged(srcDir, buildType, stamp); err != nil {
-					return "", err
-				}
+			// the original source once the edit is reverted.
+			if err := sourceUnchanged(srcDir, buildType, stamp); err != nil {
+				return "", err
 			}
 			return out, nil
-		}, keepAlso...)
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -292,7 +280,10 @@ func detectBuildType(src string) (string, error) {
 		return "ts2go", nil
 	}
 	if hasNodeSource(src) {
-		return "node", nil
+		// Every TypeScript/JavaScript root compiles through ts2go now: the
+		// Node sidecar is gone, so a package.json or .js/.mjs entrypoint is
+		// built by transpiling to Go, not by wrapping a Node launcher.
+		return "ts2go", nil
 	}
 	if lisp.hasSource != nil && lisp.hasSource(src) {
 		return "lisp", nil

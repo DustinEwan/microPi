@@ -538,6 +538,29 @@ func TestBuilder_DetectBuildType(t *testing.T) {
 		t.Errorf("type = %q, want ts2go", typ)
 	}
 
+	// package.json root: the Node sidecar is gone, so it compiles through ts2go.
+	pkgDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(pkgDir, "package.json"), []byte(`{"name":"test"}`), 0o644)
+	_ = os.WriteFile(filepath.Join(pkgDir, "index.js"), []byte("module.exports = () => {};\n"), 0o644)
+	typ, err = detectBuildType(pkgDir)
+	if err != nil {
+		t.Fatalf("detect package.json dir: %v", err)
+	}
+	if typ != "ts2go" {
+		t.Errorf("package.json type = %q, want ts2go", typ)
+	}
+
+	// Plain .mjs entry directory routes to ts2go as well.
+	mjsDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(mjsDir, "index.mjs"), []byte("export default () => {};\n"), 0o644)
+	typ, err = detectBuildType(mjsDir)
+	if err != nil {
+		t.Fatalf("detect .mjs dir: %v", err)
+	}
+	if typ != "ts2go" {
+		t.Errorf(".mjs type = %q, want ts2go", typ)
+	}
+
 	// Unknown directory.
 	emptyDir := t.TempDir()
 	_, err = detectBuildType(emptyDir)
@@ -546,23 +569,36 @@ func TestBuilder_DetectBuildType(t *testing.T) {
 	}
 }
 
-func TestBuilder_NodeHashIncludesSourcePath(t *testing.T) {
+// ts2go artifacts are native binaries that embed no source path, so the
+// digest is content-addressed: identical sources in different checkouts share
+// one cache entry, and any source change produces a new digest.
+func TestBuilder_Ts2goHashIsContentAddressed(t *testing.T) {
+	content := []byte("export default 1\n")
+	changed := []byte("export default 2\n")
 	srcA := filepath.Join(t.TempDir(), "fixture.ts")
 	srcB := filepath.Join(t.TempDir(), "fixture.ts")
-	content := []byte("export default 1\n")
 	_ = os.WriteFile(srcA, content, 0o644)
 	_ = os.WriteFile(srcB, content, 0o644)
 
-	hashA, err := hashSourceDir(srcA, "node")
+	hashA, err := hashSourceDir(srcA, "ts2go")
 	if err != nil {
 		t.Fatalf("hash A: %v", err)
 	}
-	hashB, err := hashSourceDir(srcB, "node")
+	hashB, err := hashSourceDir(srcB, "ts2go")
 	if err != nil {
 		t.Fatalf("hash B: %v", err)
 	}
-	if hashA == hashB {
-		t.Fatalf("node source hash ignored absolute path; moved checkouts would reuse stale launchers")
+	if hashA != hashB {
+		t.Fatalf("identical ts2go sources hashed differently (%q vs %q); moved checkouts would rebuild needlessly", hashA, hashB)
+	}
+
+	_ = os.WriteFile(srcB, changed, 0o644)
+	hashC, err := hashSourceDir(srcB, "ts2go")
+	if err != nil {
+		t.Fatalf("hash C: %v", err)
+	}
+	if hashA == hashC {
+		t.Fatal("ts2go hash ignored a source change; stale artifacts would be served")
 	}
 }
 

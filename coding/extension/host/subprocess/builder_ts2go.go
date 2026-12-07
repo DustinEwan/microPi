@@ -85,12 +85,16 @@ func buildTs2go(ctx context.Context, cacheRoot, srcDir, outPath, name string) er
 			entryRel, _ = filepath.Rel(srcDir, resolved)
 		}
 		if !strings.HasSuffix(strings.ToLower(entryRel), ".ts") {
-			// A bare .mjs/.js source with no shipped TypeScript has no compilable
-			// entry; say so instead of failing inside the compiler.
-			return fmt.Errorf("cannot compile %s: ts2go compiles TypeScript sources; a plain JavaScript extension has no .ts entrypoint", srcDir)
-		}
-		if !strings.HasSuffix(strings.ToLower(entryRel), ".ts") {
-			entryRel = strings.TrimSuffix(entryRel, filepath.Ext(entryRel)) + ".ts"
+			// ts2go requires the project entry to be a .ts file (a JS entry
+			// fails TSG0002). Rename the staged JavaScript entry to .ts so the
+			// bridge and compiler consume it as a TypeScript source; the
+			// compiler's allowJs resolution still covers any JavaScript the
+			// entry imports.
+			renamed, renameErr := ts2goJsEntryToTS(workDir, entryRel)
+			if renameErr != nil {
+				return renameErr
+			}
+			entryRel = renamed
 		}
 		if err := synthesizePiAPIBridge(workDir, filepath.ToSlash(entryRel)); err != nil {
 			return err
@@ -102,6 +106,7 @@ func buildTs2go(ctx context.Context, cacheRoot, srcDir, outPath, name string) er
 	} else if err != nil {
 		return fmt.Errorf("read ts2go config: %w", err)
 	}
+
 	var cfg ts2goConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return fmt.Errorf("parse ts2go config: %w", err)
@@ -345,6 +350,21 @@ func copyDirContents(src, dst string, skip map[string]bool) error {
 		}
 	}
 	return nil
+}
+
+// ts2goJsEntryToTS renames a staged JavaScript entry to its .ts counterpart.
+// ts2go requires the project entry to be a .ts file (a JS entrypoint fails
+// TSG0002), and the Pi bridge rewrites local .js specifiers to .ts, so a shim
+// importing the .js file would be rewritten to a specifier that does not
+// exist. Renaming the entry in place lets the bridge and compiler consume it
+// as a TypeScript source; the compiler's allowJs resolution still covers any
+// JavaScript the entry imports.
+func ts2goJsEntryToTS(workDir, entryRel string) (string, error) {
+	target := strings.TrimSuffix(entryRel, filepath.Ext(entryRel)) + ".ts"
+	if err := os.Rename(filepath.Join(workDir, filepath.FromSlash(entryRel)), filepath.Join(workDir, filepath.FromSlash(target))); err != nil {
+		return "", fmt.Errorf("stage ts2go JavaScript entry as %s: %w", target, err)
+	}
+	return target, nil
 }
 
 // findPackageRoot walks up from a package entry file to the nearest package.json.
