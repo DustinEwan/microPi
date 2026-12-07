@@ -61,6 +61,7 @@ declare function __ts2goHost_promptMatch(text: string): string;
 declare function __ts2goHost_sendUserMessage(content: string, deliverAs: string): void;
 declare function __ts2goHost_switchSessionAndSend(path: string, customType: string, content: string, display: string): boolean;
 declare const performance: { now(): number };
+declare const process: any;
 class __pi_Schema {
   Object(x: any): any { return x; }
   String(x?: any): any { return { type: "string", description: x && x.description ? x.description : "" }; }
@@ -222,6 +223,7 @@ var piAmbientPackages = map[string]string{
 	"@earendil-works/pi-tui":          "__pi_tui.ts",
 	"@earendil-works/pi-ai":           "__pi_ai.ts",
 	"@earendil-works/pi-ai/compat":    "__pi_ai_compat.ts",
+	"typebox":                         "__pi_typebox.ts",
 }
 
 var (
@@ -1222,32 +1224,10 @@ func piGenericType(name string) bool {
 	return false
 }
 
-func piAmbientModule(spec string, types, values map[string]bool) string {
-	var body strings.Builder
-	body.WriteString("// Synthesized ambient stub; pi sources are never modified.\n")
-	for name := range types {
-		if piGenericType(name) {
-			fmt.Fprintf(&body, "export type %s<T = any, R = any, S = any> = any;\n", name)
-		} else {
-			fmt.Fprintf(&body, "export type %s = any;\n", name)
-		}
-	}
-	for _, name := range []string{"ExtensionAPI", "ExtensionContext", "ExtensionCommandContext", "SlashCommandInfo", "Model", "Component", "Theme", "ToolInfo"} {
-		if !types[name] {
-			fmt.Fprintf(&body, "export type %s = any;\n", name)
-		}
-	}
-	for _, name := range []string{"CustomEditor", "Text", "Container", "DynamicBorder"} {
-		if types[name] {
-			fmt.Fprintf(&body, "export declare class %s { constructor(...args: any[]); }\n", name)
-		}
-	}
-	if spec == "@earendil-works/pi-tui" {
-		body.WriteString(piTUIStub)
-		return body.String()
-	}
-	if spec == "@earendil-works/pi-ai/compat" {
-		body.WriteString(`declare function __ts2goHost_getenv(name: string): string;
+// piCompleteShim is the shared host-backed completion shim. compat, pi-ai and
+// any module importing complete/completeSimple/streamSimple get it verbatim;
+// the dedup in piWriteValueStubs guarantees it is emitted at most once.
+const piCompleteShim = `declare function __ts2goHost_getenv(name: string): string;
 declare function __ts2goHost_modelStream(model: string, request: string, options: string): string;
 function __pi_complete(model: any, request: any, options: any): any {
   const env = options && options.env ? options.env : {};
@@ -1264,13 +1244,122 @@ function __pi_complete(model: any, request: any, options: any): any {
   }
   return JSON.parse(__ts2goHost_modelStream(JSON.stringify(model), JSON.stringify(request), JSON.stringify(options || {})));
 }
-export function streamSimple(model: any, request: any, options: any): any {
+export function complete(model: any, request: any, options: any): any {
   return __pi_complete(model, request, options);
 }
 export function completeSimple(model: any, request: any, options: any): any {
   return __pi_complete(model, request, options);
 }
-`)
+export function streamSimple(model: any, request: any, options: any): any {
+  return __pi_complete(model, request, options);
+}
+`
+
+// piBuildSessionContextStub reconstructs a session context from raw entries so
+// callers can read .messages / .thinkingLevel / .model without the SDK.
+const piBuildSessionContextStub = `export function buildSessionContext(entries: any, leafId?: any): any {
+  return { messages: entries || [], thinkingLevel: "", model: null };
+}
+`
+
+// piDefaultResourceLoaderStub mirrors the loader contract used by inline
+// extension naming: construct with options, reload(), then getExtensions().
+const piDefaultResourceLoaderStub = `export class DefaultResourceLoader {
+  constructor(options?: any) {}
+  async reload(): Promise<void> { return; }
+  getExtensions(): any { return { extensions: [] }; }
+}
+`
+
+// piGetCapabilitiesStub is a pure-API placeholder; staged fixtures only need it
+// to type-check.
+const piGetCapabilitiesStub = `export function getCapabilities(): any { return {}; }
+`
+
+// piCreateAssistantMessageEventStreamStub is a pure-API placeholder.
+const piCreateAssistantMessageEventStreamStub = `export function createAssistantMessageEventStream(...args: any[]): any { return {}; }
+`
+
+// piValueStubs is the single seam for value-stub coverage. Every ambient module
+// derives its value exports from the parsed-import map via piWriteValueStubs; a
+// name listed here gets its hand-written shim, and any other imported value
+// falls back to a generic `any` export. T32's host-method / object-property
+// coverage plugs into the same loop.
+var piValueStubs = map[string]string{
+	"getAgentDir":                       piGetAgentDirStub,
+	"fetch":                             piFetchStub,
+	"fetchText":                         piFetchStub,
+	"readFile":                          piReadFileStub,
+	"truncateHead":                      piTruncateHeadStub,
+	"createBashTool":                    piBashToolStub,
+	"buildSessionContext":               piBuildSessionContextStub,
+	"DefaultResourceLoader":             piDefaultResourceLoaderStub,
+	"getCapabilities":                   piGetCapabilitiesStub,
+	"createAssistantMessageEventStream": piCreateAssistantMessageEventStreamStub,
+	"complete":                          piCompleteShim,
+	"completeSimple":                    piCompleteShim,
+	"streamSimple":                      piCompleteShim,
+}
+
+// piWriteValueStubs emits the value exports for one ambient module. It is the
+// derive-from-parsed-imports mechanism: names come from the values map, not a
+// hardcoded per-specifier list. Names owned by another mechanism are skipped —
+// default bindings, namespace-renamed bindings (piNamespaceValueNames), and the
+// ambient SDK classes (piSDKClassTypes) declared by the class loop.
+func piWriteValueStubs(body *strings.Builder, values map[string]bool) {
+	emitted := map[string]bool{}
+	names := make([]string, 0, len(values))
+	for name := range values {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if name == "default" {
+			continue
+		}
+		if _, renamed := piNamespaceValueNames[name]; renamed {
+			continue
+		}
+		if piSDKClassTypes[name] {
+			continue
+		}
+		if shim, ok := piValueStubs[name]; ok {
+			if !emitted[shim] {
+				body.WriteString(shim)
+				emitted[shim] = true
+			}
+			continue
+		}
+		fmt.Fprintf(body, "export declare const %s: any;\n", name)
+	}
+}
+
+func piAmbientModule(spec string, types, values map[string]bool) string {
+	var body strings.Builder
+	body.WriteString("// Synthesized ambient stub; pi sources are never modified.\n")
+	for name := range types {
+		if piGenericType(name) {
+			fmt.Fprintf(&body, "export type %s<T = any, R = any, S = any> = any;\n", name)
+		} else {
+			fmt.Fprintf(&body, "export type %s = any;\n", name)
+		}
+	}
+	for _, name := range []string{"ExtensionAPI", "ExtensionContext", "ExtensionCommandContext", "SlashCommandInfo", "Model", "Component", "Theme", "ToolInfo"} {
+		if !types[name] {
+			fmt.Fprintf(&body, "export type %s = any;\n", name)
+		}
+	}
+	for _, name := range []string{"CustomEditor", "Text", "Container", "DynamicBorder"} {
+		if types[name] || values[name] {
+			fmt.Fprintf(&body, "export declare class %s { constructor(...args: any[]); }\n", name)
+		}
+	}
+	if spec == "@earendil-works/pi-tui" {
+		body.WriteString(piTUIStub)
+		return body.String()
+	}
+	if spec == "@earendil-works/pi-ai/compat" {
+		body.WriteString(piCompleteShim)
 		return body.String()
 	}
 	if stub, ok := piNodeStubs[spec]; ok {
@@ -1284,29 +1373,16 @@ export function completeSimple(model: any, request: any, options: any): any {
 		if values["Text"] {
 			body.WriteString(piCodeAgentTextStub)
 		}
+		piWriteValueStubs(&body, values)
 		return body.String()
-	}
-	if values["getAgentDir"] {
-		body.WriteString(piGetAgentDirStub)
-	}
-	if values["fetch"] || values["fetchText"] {
-		body.WriteString(piFetchStub)
-	}
-	if values["readFile"] {
-		body.WriteString(piReadFileStub)
 	}
 	if values["DynamicBorder"] {
 		body.WriteString(piDynamicBorderStub)
 	}
-	if values["truncateHead"] {
-		body.WriteString(piTruncateHeadStub)
-	}
-	if values["createBashTool"] {
-		body.WriteString(piBashToolStub)
-	}
 	if values["Text"] {
 		body.WriteString(piCodeAgentTextStub)
 	}
+	piWriteValueStubs(&body, values)
 	return body.String()
 }
 
