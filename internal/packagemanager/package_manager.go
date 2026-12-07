@@ -251,12 +251,12 @@ func (m *PackageManager) InstalledSourceRoot(source string, local bool) string {
 	return root
 }
 
-// VerifyContributesResources rejects an npm or Git source that resolves to a proven extension root Package discovery cannot load. A local source is never refused: a local directory that declares no Package resources loads as an extension itself (package-manager.ts:1377-1384).
+// VerifyContributesResources rejects an npm or Git source that resolves to a proven non-TypeScript extension root Package discovery cannot load. A local source is never refused: a local directory that declares no Package resources loads as an extension itself (package-manager.ts:1377-1384). TypeScript extension roots are exempt (D57 narrowed, session decision 2026-12-07): they install and route to the ts2go builder.
 func (m *PackageManager) VerifyContributesResources(source string, local bool) error {
 	if DetectSourceKind(source) == "local" {
 		return nil
 	}
-	// pig divergence (D57): the npm and Git refusal has no upstream counterpart.
+	// pig divergence (D57, narrowed 2026-12-07): the npm and Git refusal has no upstream counterpart, and it now spares TypeScript extension roots.
 	root := m.InstalledSourceRoot(source, local)
 	if root == "" {
 		// The source resolved to no local root (a remote form this build cannot inspect). Nothing to assert against, so stay out of the way.
@@ -285,7 +285,19 @@ func (m *PackageManager) VerifyContributesResources(source string, local bool) e
 // directoryIsProvablyAnExtension accepts a statically proven factory or standalone contract. Node factory resolution only selects an entrypoint; proving its exports requires execution, which Package installation must not perform.
 func directoryIsProvablyAnExtension(root string) bool {
 	definition, err := extsource.Resolve(root)
-	return err == nil && (definition.Language != "node" || definition.Form != extsource.Factory)
+	if err != nil {
+		return false
+	}
+	// D57 narrowed (session decision 2026-12-07): a TypeScript extension root is
+	// proven by the ts2go resolver and installs through the npm or Git path, routed
+	// to the ts2go builder, instead of being refused. Like Node, ts2go resolution
+	// only selects an entrypoint; proving its exports requires the ts2go build, which
+	// Package installation must not perform. Go, Rust, and Python factories remain
+	// refused.
+	if definition.Language == "ts2go" {
+		return false
+	}
+	return definition.Language != "node" || definition.Form != extsource.Factory
 }
 
 // PackageResourceCount counts the resources a package contributes.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/internal/packagemanager"
 
+	extsource "github.com/MichaelKinsy/PiG/coding/extension/source"
 	"github.com/MichaelKinsy/PiG/coding/packagecontent"
 	"github.com/MichaelKinsy/PiG/internal/codingagent"
 )
@@ -153,6 +154,108 @@ func TestInstallRejectsAnExtensionDirectoryAsAPackage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// D57 narrowed (session decision 2026-12-07): a standalone TypeScript extension root is proven by the ts2go resolver,
+// so it installs through the npm or Git path and routes to the ts2go builder instead of being refused. The refusal keeps
+// protecting non-TypeScript roots (TestInstallRejectsAnExtensionDirectoryAsAPackage above).
+func TestInstallAcceptsStandaloneTypeScriptExtensionRoot(t *testing.T) {
+	for _, source := range []string{"npm:demoext", "git:github.com/example/demoext"} {
+		t.Run(source, func(t *testing.T) {
+			cwd, agentDir := t.TempDir(), t.TempDir()
+			sm := codingagent.NewSettingsManager(cwd, agentDir)
+			root, err := packagemanager.SourceRootForResources(cwd, agentDir, sm, source, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeStandaloneTypeScriptExtensionAt(t, root)
+			if err := packageManagerFor(cwd, sm, nil).VerifyContributesResources(source, false); err != nil {
+				t.Fatalf("installing %s, a standalone TypeScript extension root, was refused: %v", source, err)
+			}
+			def, err := extsource.Resolve(root)
+			if err != nil || def.Language != "ts2go" {
+				t.Fatalf("installed root = %+v, %v; want a ts2go extension routed to the ts2go builder", def, err)
+			}
+		})
+	}
+}
+
+// writeStandaloneTypeScriptExtensionAt writes a standalone TypeScript extension: a package.json with no Pi manifest, a
+// ts2go.json entry marker, and the TypeScript entry. It contributes no Package resources, so it reaches the D57 refusal
+// path, which the narrowed divergence now spares.
+func writeStandaloneTypeScriptExtensionAt(t *testing.T, root string) {
+	t.Helper()
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"package.json": `{"name":"demoext","version":"1.0.0"}`,
+		"ts2go.json":   `{"entry":"index.ts"}`,
+		"index.ts":     "export default function demoext() {}\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestPackageInstallStandaloneTypeScriptExtensionViaNpm verifies the D57 narrowing end to end: an npm source whose
+// installed root is a standalone TypeScript extension installs (is not refused) and is recorded, so the ts2go builder
+// compiles it on load. The npm stub is a POSIX shell script so the test needs no Node runtime or network.
+func TestPackageInstallStandaloneTypeScriptExtensionViaNpm(t *testing.T) {
+	cwd, agentDir := t.TempDir(), t.TempDir()
+	sm := codingagent.NewSettingsManager(cwd, agentDir)
+	stub := writeStubScript(t, filepath.Join(t.TempDir(), "npm"), `#!/bin/sh
+set -eu
+prefix=""
+previous=""
+for arg in "$@"; do
+  if [ "$previous" = "--prefix" ]; then prefix="$arg"; fi
+  previous="$arg"
+done
+[ -n "$prefix" ] || exit 2
+case "$1" in
+  install)
+    pkg="$prefix/node_modules/demoext"
+    mkdir -p "$pkg"
+    printf '%s' '{"name":"demoext","version":"1.0.0"}' > "$pkg/package.json"
+    printf '%s' '{"entry":"index.ts"}' > "$pkg/ts2go.json"
+    printf '%s' 'export default function demoext() {}' > "$pkg/index.ts"
+    ;;
+  uninstall)
+    rm -rf "$prefix/node_modules/demoext"
+    ;;
+  list)
+    printf '%s' '{}'
+    ;;
+esac
+`)
+	if err := sm.SetNpmCommand([]string{stub}); err != nil {
+		t.Fatal(err)
+	}
+	const source = "npm:demoext"
+	if err := packageManagerFor(cwd, sm, nil).InstallAndPersist(source, false); err != nil {
+		t.Fatalf("a standalone TypeScript extension must install via npm, not be refused: %v", err)
+	}
+	found := false
+	for _, pkg := range sm.GetPackages() {
+		if pkg.Source == source {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("installed source %s not persisted", source)
+	}
+	root, err := packagemanager.SourceRootForResources(cwd, agentDir, sm, source, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	def, err := extsource.Resolve(root)
+	if err != nil || def.Language != "ts2go" {
+		t.Fatalf("installed root = %+v, %v; want a ts2go extension", def, err)
 	}
 }
 
