@@ -226,6 +226,20 @@ func generatedExports(dir string) ([]string, error) {
 	return names, nil
 }
 
+// ts2goGeneratedXSysVersion is the golang.org/x/sys version the generated
+// ts2go module pins in its go.mod require block.
+//
+// golang.org/x/sys is imported by ts2goext/node_os_stats_darwin.go
+// (//go:build darwin). `go mod tidy` scans all GOOS/GOARCH, so it must resolve
+// x/sys even when building on Linux. The generated module cannot inherit the
+// require from the packaged pig/go.mod (which does not list x/sys), so without
+// an explicit pin tidy reaches for the module proxy and fails offline. Pinning
+// makes resolution deterministic off the local module cache.
+//
+// Keep in sync with the repo's go.mod —
+// TestTs2goModulePinsXSysMatchesRepoGoMod enforces that.
+const ts2goGeneratedXSysVersion = "v0.49.0"
+
 func writeTs2goModule(root, outDir, modulePath, hostImport, hostPkg, name string, cfg ts2goConfig, exports []string, ts2goBinary string) error {
 	pigRoot, sdkRoot, ts2goRoot, err := ts2goModuleRoots(filepath.Dir(root))
 	if err != nil {
@@ -239,8 +253,8 @@ func writeTs2goModule(root, outDir, modulePath, hostImport, hostPkg, name string
 	// containing a space otherwise breaks go.mod parsing ("malformed module
 	// path ... empty path element") and every go command that consumes the
 	// generated module, including the go mod tidy below.
-	goMod := fmt.Sprintf("module %s\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/MichaelKinsy/PiG v0.0.0\n\tgithub.com/MichaelKinsy/PiG/extensions/sdk v0.0.0\n\tgithub.com/DustinEwan/ts2go %s\n)\n\nreplace github.com/MichaelKinsy/PiG => %s\n\nreplace github.com/MichaelKinsy/PiG/extensions/sdk => %s\n\nreplace github.com/DustinEwan/ts2go => %s\n",
-		modulePath, ts2goVersion, modfile.AutoQuote(filepath.ToSlash(pigRoot)), modfile.AutoQuote(filepath.ToSlash(sdkRoot)), modfile.AutoQuote(filepath.ToSlash(ts2goRoot)))
+	goMod := fmt.Sprintf("module %s\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/MichaelKinsy/PiG v0.0.0\n\tgithub.com/MichaelKinsy/PiG/extensions/sdk v0.0.0\n\tgithub.com/DustinEwan/ts2go %s\n\tgolang.org/x/sys %s\n)\n\nreplace github.com/MichaelKinsy/PiG => %s\n\nreplace github.com/MichaelKinsy/PiG/extensions/sdk => %s\n\nreplace github.com/DustinEwan/ts2go => %s\n",
+		modulePath, ts2goVersion, ts2goGeneratedXSysVersion, modfile.AutoQuote(filepath.ToSlash(pigRoot)), modfile.AutoQuote(filepath.ToSlash(sdkRoot)), modfile.AutoQuote(filepath.ToSlash(ts2goRoot)))
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(goMod), 0o644); err != nil {
 		return err
 	}

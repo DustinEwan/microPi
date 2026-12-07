@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -268,4 +269,79 @@ func TestTs2goDirectoryEntryWithMissingDeclaredEntryFailsStably(t *testing.T) {
 	if strings.Contains(err.Error(), "ts2go-src-") {
 		t.Errorf("error leaks the temporary workDir path: %q", err)
 	}
+}
+
+func TestWriteTs2goModulePinsXSysRequire(t *testing.T) {
+	// T33: the generated module imports ts2goext, whose darwin-only file
+	// (node_os_stats_darwin.go) pulls in golang.org/x/sys. `go mod tidy` scans
+	// all GOOS/GOARCH, so an unpinned x/sys sends tidy to the module proxy and
+	// fails offline. The generated go.mod must carry an explicit require so tidy
+	// resolves x/sys from the local module cache.
+	base := t.TempDir()
+	cacheRoot := filepath.Join(base, "cache")
+	root := filepath.Join(cacheRoot, "build")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := writeTs2goModule(root, "gen", "example.com/ext/test", defaultTS2GoHostImport, defaultTS2GoHostPackage, "test", ts2goConfig{}, nil, "ts2go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := modfile.Parse("go.mod", data, nil)
+	if err != nil {
+		t.Fatalf("generated go.mod does not parse: %v\n%s", err, data)
+	}
+	for _, req := range file.Require {
+		if req.Mod.Path == "golang.org/x/sys" {
+			if req.Mod.Version != ts2goGeneratedXSysVersion {
+				t.Errorf("x/sys require = %s, want %s", req.Mod.Version, ts2goGeneratedXSysVersion)
+			}
+			return
+		}
+	}
+	t.Fatalf("generated go.mod is missing the golang.org/x/sys require:\n%s", data)
+}
+
+func TestTs2goModulePinsXSysMatchesRepoGoMod(t *testing.T) {
+	// Drift gate: ts2goGeneratedXSysVersion is hardcoded because
+	// writeTs2goModule runs on end-user machines where this repo's go.mod does
+	// not exist. The constant must still track the repo's own golang.org/x/sys
+	// version, or the generated module pins a version the repo no longer uses.
+	// This test runs in-tree, so it reads the repo go.mod and enforces the
+	// match — a genuine gate, not a tautology comparing generated output to the
+	// generator's own stale input.
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	dir := filepath.Dir(thisFile)
+	var repoGoMod []byte
+	for {
+		if data, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
+			repoGoMod = data
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("no go.mod found walking up from the test file")
+		}
+		dir = parent
+	}
+	file, err := modfile.Parse("go.mod", repoGoMod, nil)
+	if err != nil {
+		t.Fatalf("repo go.mod does not parse: %v", err)
+	}
+	for _, req := range file.Require {
+		if req.Mod.Path == "golang.org/x/sys" {
+			if req.Mod.Version != ts2goGeneratedXSysVersion {
+				t.Fatalf("repo go.mod pins golang.org/x/sys %s but ts2goGeneratedXSysVersion = %s; update the constant to match", req.Mod.Version, ts2goGeneratedXSysVersion)
+			}
+			return
+		}
+	}
+	t.Fatal("repo go.mod does not require golang.org/x/sys; ts2goGeneratedXSysVersion may be stale")
 }
