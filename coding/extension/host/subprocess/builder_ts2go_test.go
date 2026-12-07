@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/mod/modfile"
 )
 
 func TestTSourceForNodeEntry(t *testing.T) {
@@ -153,5 +155,59 @@ func TestTs2goStageRootPreservesExistingScopes(t *testing.T) {
 	os.WriteFile(bare, []byte("export default function() {}"), 0o644)
 	if got := ts2goStageRoot(bare); got != dir {
 		t.Fatalf("ts2goStageRoot(bare js) = %q, want %q", got, dir)
+	}
+}
+
+func TestWriteTs2goModuleQuotesReplacePathsWithSpaces(t *testing.T) {
+	// The generated go.mod replaces three modules with local filesystem paths
+	// derived from the cache root. Interpolating those paths unquoted makes the
+	// go.mod unparseable for any cache root containing a space ("malformed
+	// module path ... empty path element"), which fails go mod tidy for real
+	// users whose home or cache directory contains a space.
+	base := t.TempDir()
+	cacheRoot := filepath.Join(base, "cache with spaces")
+	root := filepath.Join(cacheRoot, "build")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := writeTs2goModule(root, "gen", "example.com/ext/test", defaultTS2GoHostImport, defaultTS2GoHostPackage, "test", ts2goConfig{}, nil, "ts2go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// modfile is the go.mod parser the go command uses; before the fix the
+	// unquoted space-containing paths failed to parse here.
+	file, err := modfile.Parse("go.mod", data, nil)
+	if err != nil {
+		t.Fatalf("generated go.mod does not parse: %v\n%s", err, data)
+	}
+	pigRoot, sdkRoot, ts2goRoot, err := ts2goModuleRoots(cacheRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"github.com/MichaelKinsy/PiG":                filepath.ToSlash(pigRoot),
+		"github.com/MichaelKinsy/PiG/extensions/sdk": filepath.ToSlash(sdkRoot),
+		"github.com/DustinEwan/ts2go":                filepath.ToSlash(ts2goRoot),
+	}
+	if len(file.Replace) != len(want) {
+		t.Fatalf("replace count = %d, want %d:\n%s", len(file.Replace), len(want), data)
+	}
+	for _, r := range file.Replace {
+		path, ok := want[r.Old.Path]
+		if !ok {
+			t.Errorf("unexpected replace %q in generated go.mod", r.Old.Path)
+			continue
+		}
+		if r.New.Path != path {
+			t.Errorf("replace %q => %q, want %q", r.Old.Path, r.New.Path, path)
+		}
+		delete(want, r.Old.Path)
+	}
+	for path := range want {
+		t.Errorf("generated go.mod is missing replace %q:\n%s", path, data)
 	}
 }

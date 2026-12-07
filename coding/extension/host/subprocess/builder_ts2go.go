@@ -12,6 +12,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/internal/linkerexec"
 	"github.com/MichaelKinsy/PiG/internal/toolchain"
+	"golang.org/x/mod/modfile"
 )
 
 // ts2goCompilerVersion invalidates every ts2go cache entry when the generated
@@ -226,8 +227,12 @@ func writeTs2goModule(root, outDir, modulePath, hostImport, hostPkg, name string
 	if err != nil {
 		return err
 	}
+	// Replace paths are quoted when needed (AutoQuote): a cache root
+	// containing a space otherwise breaks go.mod parsing ("malformed module
+	// path ... empty path element") and every go command that consumes the
+	// generated module, including the go mod tidy below.
 	goMod := fmt.Sprintf("module %s\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/MichaelKinsy/PiG v0.0.0\n\tgithub.com/MichaelKinsy/PiG/extensions/sdk v0.0.0\n\tgithub.com/DustinEwan/ts2go %s\n)\n\nreplace github.com/MichaelKinsy/PiG => %s\n\nreplace github.com/MichaelKinsy/PiG/extensions/sdk => %s\n\nreplace github.com/DustinEwan/ts2go => %s\n",
-		modulePath, ts2goVersion, filepath.ToSlash(pigRoot), filepath.ToSlash(sdkRoot), filepath.ToSlash(ts2goRoot))
+		modulePath, ts2goVersion, modfile.AutoQuote(filepath.ToSlash(pigRoot)), modfile.AutoQuote(filepath.ToSlash(sdkRoot)), modfile.AutoQuote(filepath.ToSlash(ts2goRoot)))
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(goMod), 0o644); err != nil {
 		return err
 	}
