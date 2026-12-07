@@ -5,12 +5,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -32,6 +34,12 @@ import (
 // on build flags, Go version and cross-compilation target, and the Node binary
 // is a downloaded upstream artifact. Those get a presence-and-shape check only,
 // and that limit is documented in TestToolchainZipCompilerAndNodeArePresent.
+//
+// PIG_TOOLCHAIN_DRIFT_KNOWN suppresses the source comparisons when the drift is
+// known and already triaged. It is deliberately narrow: it covers only the
+// checks that need a ts2go checkout, so the two archive-internal checks below
+// keep running in every environment, including CI, which has no checkout.
+// See toolchainDriftAcknowledged.
 
 const toolchainSkipReason = `ts2go checkout not found, so the toolchain drift gate could not run.
 
@@ -42,6 +50,82 @@ A skipped gate is not a passing gate: drift between the embedded zips and the
 ts2go sources is invisible in this configuration. CI must run this with
 TS2GO_SOURCE set, otherwise a merged ts2go fix can ship inert in µPi and no
 test will say so.`
+
+// toolchainDriftAckEnv names the tracking issue for toolchain drift that is
+// known and already triaged. The value must name something: a bare "true" is
+// rejected, because a warning that does not point at an issue is a warning
+// nobody can act on six months later.
+const toolchainDriftAckEnv = "PIG_TOOLCHAIN_DRIFT_KNOWN"
+
+var toolchainDriftAckAnnounced sync.Once
+
+// toolchainDriftAcknowledged returns the tracking issue named in
+// PIG_TOOLCHAIN_DRIFT_KNOWN, or "" when the opt-out is not in effect.
+func toolchainDriftAcknowledged(t *testing.T) string {
+	t.Helper()
+	issue := strings.TrimSpace(os.Getenv(toolchainDriftAckEnv))
+	if issue == "" {
+		return ""
+	}
+	switch strings.ToLower(issue) {
+	case "true", "1", "yes", "y", "on":
+		t.Fatalf("%s must name the tracking issue (for example %s=T36), not a bare %q.",
+			toolchainDriftAckEnv, toolchainDriftAckEnv, issue)
+	}
+	// Announce on stderr as well as in the skip reason.
+	//
+	// LIMIT: go test captures a test binary's stderr and only replays it when a
+	// test fails or -v is passed, so a skipped test prints nothing at all on a
+	// bare `go test` run. There is no way around that in Go's testing model:
+	// the only channel that is always shown is a failure, and failing is what
+	// the opt-out exists to prevent. The skip reason below therefore carries
+	// the whole warning, so `go test -v` and any CI that captures verbose
+	// output show it; the stderr copy covers running the compiled test binary
+	// directly. Do not read a silent skip as a passing gate.
+	toolchainDriftAckAnnounced.Do(func() {
+		fmt.Fprintf(os.Stderr, `
+========================================================================
+ WARNING: ts2go toolchain drift gate SUPPRESSED for known drift %s.
+
+ This is NOT a passing gate. The embedded toolchain zips are known to
+ differ from the ts2go checkout, and that drift is tracked as %s.
+
+ A suppressed gate is not a passing gate. Any bridge, version-pin or
+ TypeScript change merged into ts2go stays inert in uPi until the zips are
+ rebuilt, and nothing in this run will say so.
+
+ Still running: TestToolchainZipCompilerAndNodeArePresent and
+ TestToolchainArchiveSelectsHostPlatform, which need no checkout.
+
+ Clear %s to re-arm the gate. There is deliberately no expiry: retiring
+ this debt is a tracked decision, not a surprise.
+========================================================================
+`, issue, issue, toolchainDriftAckEnv)
+	})
+	return issue
+}
+
+// requireTs2goCheckout resolves the ts2go source tree the zips are packed from
+// and applies the known-drift opt-out. The checkout is resolved first, so a
+// machine with no checkout reports that it could not run rather than claiming
+// the drift was suppressed.
+func requireTs2goCheckout(t *testing.T) string {
+	t.Helper()
+	checkout := ts2goCheckout(t)
+	if issue := toolchainDriftAcknowledged(t); issue != "" {
+		t.Skipf(`toolchain source comparison SUPPRESSED for known drift %s.
+
+This is NOT a passing gate. The embedded toolchain zips are known to differ
+from the ts2go checkout, and that drift is tracked as %s.
+
+A suppressed gate is not a passing gate: any bridge, version-pin or
+TypeScript change merged into ts2go stays inert in uPi until the zips are
+rebuilt, and nothing in this run will say so.
+
+Clear %s to re-arm the gate. There is deliberately no expiry.`, issue, issue, toolchainDriftAckEnv)
+	}
+	return checkout
+}
 
 // ts2goCheckout resolves the ts2go source tree the zips are packed from.
 func ts2goCheckout(t *testing.T) string {
@@ -141,7 +225,7 @@ func readToolchainEntry(t *testing.T, reader *zip.Reader, name string) []byte {
 // that made T32 inert: bridge.js changed in ts2go, the archive kept the old
 // copy, and the fix shipped without taking effect.
 func TestToolchainZipBridgeMatchesTs2goSource(t *testing.T) {
-	checkout := ts2goCheckout(t)
+	checkout := requireTs2goCheckout(t)
 	source, err := os.ReadFile(filepath.Join(checkout, "tools", "tsapi", "bridge.js"))
 	if err != nil {
 		t.Fatalf("read bridge.js from %s: %v", checkout, err)
@@ -178,7 +262,7 @@ type toolchainVersions struct {
 // TestToolchainZipVersionsMatchTs2goSource covers the pin file: a stale
 // versions.json ships a TypeScript or Node the compiler was not tested against.
 func TestToolchainZipVersionsMatchTs2goSource(t *testing.T) {
-	checkout := ts2goCheckout(t)
+	checkout := requireTs2goCheckout(t)
 	source, err := os.ReadFile(filepath.Join(checkout, "versions.json"))
 	if err != nil {
 		t.Fatalf("read versions.json from %s: %v", checkout, err)
@@ -206,7 +290,7 @@ Regenerate the archive from the ts2go checkout.`,
 // read "--version" is not a unit test -- so this asserts the pin, not the
 // runtime.
 func TestToolchainZipPinnedNodeMatchesVersions(t *testing.T) {
-	checkout := ts2goCheckout(t)
+	checkout := requireTs2goCheckout(t)
 	raw, err := os.ReadFile(filepath.Join(checkout, "versions.json"))
 	if err != nil {
 		t.Fatalf("read versions.json from %s: %v", checkout, err)
@@ -239,7 +323,7 @@ func TestToolchainZipPinnedNodeMatchesVersions(t *testing.T) {
 // runtime is the version the pins claim, rather than whatever was installed
 // when the archive was last packed.
 func TestToolchainZipTypeScriptMatchesVersions(t *testing.T) {
-	checkout := ts2goCheckout(t)
+	checkout := requireTs2goCheckout(t)
 	raw, err := os.ReadFile(filepath.Join(checkout, "versions.json"))
 	if err != nil {
 		t.Fatalf("read versions.json from %s: %v", checkout, err)
@@ -270,7 +354,7 @@ func TestToolchainZipTypeScriptMatchesVersions(t *testing.T) {
 // typescript.js from the archive, so a mismatch here changes what every
 // snapshot is parsed with.
 func TestToolchainZipTypeScriptTreeMatchesCheckout(t *testing.T) {
-	checkout := ts2goCheckout(t)
+	checkout := requireTs2goCheckout(t)
 	const prefix = "root/tools/tsapi/node_modules/typescript/"
 	diskRoot := filepath.Join(checkout, "tools", "tsapi", "node_modules", "typescript")
 	if _, err := os.Stat(filepath.Join(diskRoot, "package.json")); err != nil {
