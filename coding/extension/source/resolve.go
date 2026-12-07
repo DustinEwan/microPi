@@ -178,8 +178,10 @@ func detectLanguages(root string) []string {
 		languages = append(languages, "python")
 	}
 	// ts2go.json wins over package.json and loose JS/TS: those sources are
-	// compiled by ts2go, not loaded by a Node sidecar.
-	if exists(filepath.Join(root, "ts2go.json")) {
+	// compiled by ts2go, not loaded by a Node sidecar. It never hides a provable
+	// Go, Rust, or Python root: such a root keeps its own language and its own
+	// refusal (D57 review, session decision 2026-12-07).
+	if exists(filepath.Join(root, "ts2go.json")) && len(languages) == 0 {
 		return []string{"ts2go"}
 	}
 	if exists(filepath.Join(root, "package.json")) {

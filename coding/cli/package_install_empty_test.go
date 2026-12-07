@@ -10,7 +10,6 @@ import (
 
 	"github.com/MichaelKinsy/PiG/internal/packagemanager"
 
-	extsource "github.com/MichaelKinsy/PiG/coding/extension/source"
 	"github.com/MichaelKinsy/PiG/coding/packagecontent"
 	"github.com/MichaelKinsy/PiG/internal/codingagent"
 )
@@ -173,9 +172,22 @@ func TestInstallAcceptsStandaloneTypeScriptExtensionRoot(t *testing.T) {
 			if err := packageManagerFor(cwd, sm, nil).VerifyContributesResources(source, false); err != nil {
 				t.Fatalf("installing %s, a standalone TypeScript extension root, was refused: %v", source, err)
 			}
-			def, err := extsource.Resolve(root)
-			if err != nil || def.Language != "ts2go" {
-				t.Fatalf("installed root = %+v, %v; want a ts2go extension routed to the ts2go builder", def, err)
+			// The exemption only matters if the installed root then loads: with no
+			// Package resources of its own, the root-as-extension fallback must
+			// contribute the root itself as its one enabled extension.
+			pkg := packagemanager.ConfiguredPackage{Source: codingagent.PackageSource{Source: source}, Scope: "user", InstalledPath: root}
+			items, err := packagemanager.CollectPackageResourceItems(root, pkg, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var extensions []string
+			for _, item := range items {
+				if packagecontent.Kind(item.ResourceType) == packagecontent.Extensions && item.Enabled {
+					extensions = append(extensions, item.Path)
+				}
+			}
+			if !slices.Equal(extensions, []string{root}) {
+				t.Fatalf("installed root extensions = %v, want the root %s itself as its one extension", extensions, root)
 			}
 		})
 	}
@@ -253,9 +265,21 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	def, err := extsource.Resolve(root)
-	if err != nil || def.Language != "ts2go" {
-		t.Fatalf("installed root = %+v, %v; want a ts2go extension", def, err)
+	// The persisted source must resolve to a root that loads: the installed
+	// standalone TypeScript extension is contributed as one enabled extension
+	// by the root-as-extension fallback, not left as a silent no-op.
+	items, err := packagemanager.CollectResolvedPackageResourceItems(cwd, sm.AgentDir(), sm, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var extensions []string
+	for _, item := range items {
+		if packagecontent.Kind(item.ResourceType) == packagecontent.Extensions && item.Enabled {
+			extensions = append(extensions, item.Path)
+		}
+	}
+	if !slices.Equal(extensions, []string{root}) {
+		t.Fatalf("installed package extensions = %v, want the installed root %s itself as its one extension", extensions, root)
 	}
 }
 
