@@ -1,0 +1,149 @@
+package pisdk
+
+import (
+	"embed"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// tsModules holds the shim module sources injected through ts2go's
+// moduleAliases. Each file is a complete module: ambient __ts2goHost_*
+// declarations plus the exported surface extensions import from the SDK
+// package it stands in for.
+//
+//go:embed ts/*.ts
+var tsModules embed.FS
+
+// PiModules maps each canonical SDK package specifier to the shim module
+// file that stands in for it. The map is the single source of truth for the
+// moduleAliases entries of a ts2go.json built from a Pi extension; the
+// builder must not synthesize stub files per import any more.
+var PiModules = map[string]string{
+	"@earendil-works/pi-coding-agent": "pi_coding_agent.ts",
+	"@earendil-works/pi-tui":          "pi_tui.ts",
+	"@earendil-works/pi-ai":           "pi_ai.ts",
+	"@earendil-works/pi-ai/compat":    "pi_ai_compat.ts",
+}
+
+// LegacyScopes maps the npm scopes older published extensions still import
+// to their canonical specifier. Both scopes name the same host-provided SDK,
+// so both resolve to one shim module.
+var LegacyScopes = map[string]string{
+	"@mariozechner/pi-coding-agent": "@earendil-works/pi-coding-agent",
+	"@mariozechner/pi-tui":          "@earendil-works/pi-tui",
+	"@mariozechner/pi-ai":           "@earendil-works/pi-ai",
+}
+
+// NodeModules maps the Node builtins extensions import to the shim modules
+// that implement them over the host ABI. Members outside this set stay
+// unresolved so ts2go reports them instead of inventing behavior.
+var NodeModules = map[string]string{
+	"node:fs":          "node_fs.ts",
+	"node:fs/promises": "node_fs_promises.ts",
+	"node:os":          "node_os.ts",
+	"node:path":        "node_path.ts",
+	"node:buffer":      "node_buffer.ts",
+}
+
+// Canonical resolves a specifier through LegacyScopes to its canonical form.
+// Unknown specifiers resolve to themselves.
+func Canonical(spec string) string {
+	if canonical, ok := LegacyScopes[spec]; ok {
+		return canonical
+	}
+	return spec
+}
+
+// ModuleAliases returns the full moduleAliases fragment for ts2go.json:
+// every canonical SDK specifier, every legacy scope, and every Node builtin
+// mapped to its shim module file. ts2go resolves the bare specifier through
+// this map, so staged extension sources keep their original import lines.
+func ModuleAliases() map[string]string {
+	aliases := make(map[string]string, len(PiModules)+len(LegacyScopes)+len(NodeModules))
+	for spec, target := range PiModules {
+		aliases[spec] = target
+	}
+	for spec, canonical := range LegacyScopes {
+		if target, ok := PiModules[canonical]; ok {
+			aliases[spec] = target
+		}
+	}
+	for spec, target := range NodeModules {
+		aliases[spec] = target
+	}
+	return aliases
+}
+
+// ShimFiles lists every shim module file, sorted, for the ts2go.json include
+// list. The builder no longer writes these files into the staged work dir.
+func ShimFiles() []string {
+	files := make([]string, 0, len(PiModules)+len(NodeModules))
+	seen := map[string]bool{}
+	for _, target := range PiModules {
+		if !seen[target] {
+			seen[target] = true
+			files = append(files, target)
+		}
+	}
+	for _, target := range NodeModules {
+		if !seen[target] {
+			seen[target] = true
+			files = append(files, target)
+		}
+	}
+	sort.Strings(files)
+	return files
+}
+
+// Sources returns every embedded shim module source keyed by its file name.
+func Sources() map[string]string {
+	sources := map[string]string{}
+	for _, file := range ShimFiles() {
+		data, err := tsModules.ReadFile("ts/" + file)
+		if err != nil {
+			// The embed pattern guarantees every listed file exists.
+			panic(fmt.Sprintf("pisdk: missing embedded shim %s: %v", file, err))
+		}
+		sources[file] = string(data)
+	}
+	return sources
+}
+
+// hostDeclarationLine matches one ambient host declaration in a shim module.
+// The same shape the builder's piHostDeclarationsFrom scans for; keeping the
+// pattern here lets the shim sources stay the single source of the ABI
+// contract without importing the builder package.
+var hostDeclarationLine = regexp.MustCompile(`(?m)^declare function (__ts2goHost_\w+)\((.*)\):\s*([^;]+);\s*$`)
+
+// HostDeclarations extracts the __ts2goHost_* declarations of every shim
+// module into the ts2go.json hostDeclarations contract: declaration name
+// without the prefix, the original declaration line as "ts", and
+// callbackOwner "caller" for declarations that take a callback. This
+// replaces scanning the regex-synthesized shim and stub sources.
+func HostDeclarations() map[string]any {
+	decls := map[string]any{}
+	for _, source := range Sources() {
+		for _, match := range hostDeclarationLine.FindAllStringSubmatch(source, -1) {
+			entry := map[string]any{"ts": strings.TrimSpace(match[0])}
+			if strings.Contains(match[2], "=> void") {
+				entry["callbackOwner"] = "caller"
+			}
+			decls[strings.TrimPrefix(match[1], "__ts2goHost_")] = entry
+		}
+	}
+	return decls
+}
+
+// ConfigFragment returns the ts2go.json fragment a builder merges into its
+// config once T15 deletes the regex synthesis: moduleAliases, the
+// hostDeclarations contract, and the shim include list. Scaffold only; no
+// caller uses it yet.
+func ConfigFragment() map[string]any {
+	return map[string]any{
+		"moduleAliases":    ModuleAliases(),
+		"hostDeclarations": HostDeclarations(),
+		"shimFiles":        ShimFiles(),
+	}
+}
