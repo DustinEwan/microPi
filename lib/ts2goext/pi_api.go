@@ -3,7 +3,7 @@ package ts2goext
 import (
 	"context"
 
-	"github.com/dusti/ts2go/runtime/tsgo"
+	"github.com/DustinEwan/ts2go/runtime/tsgo"
 )
 
 func callbackStore(s *state, kind string) map[string]tsgo.Value {

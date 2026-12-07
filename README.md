@@ -149,7 +149,7 @@ stays on the `pi-bolt` branch. 0.2 replaces it on the default branch, `PiG`.
 
 ### Extensions
 
-- **TypeScript extensions** compile with [ts2go](https://github.com/dusti/ts2go) when their directory contains a
+- **TypeScript extensions** compile with [ts2go](https://github.com/DustinEwan/ts2go) when their directory contains a
   `ts2go.json`. The result is an ordinary native extension binary: no Node runtime, sidecar process, or first-start
   unpack. A TypeScript/JavaScript extension without `ts2go.json` is rejected with instructions to add one.
   `upi extension init --lang typescript` scaffolds the required files.

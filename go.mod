@@ -269,6 +269,6 @@ tool (
 )
 
 
-require github.com/dusti/ts2go v0.0.0
+require github.com/DustinEwan/ts2go v0.0.0
 
-replace github.com/dusti/ts2go => ./lib/ts2go
+replace github.com/DustinEwan/ts2go => ./lib/ts2go

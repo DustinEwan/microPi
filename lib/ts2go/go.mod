@@ -1,3 +1,3 @@
-module github.com/dusti/ts2go
+module github.com/DustinEwan/ts2go
 
 go 1.26

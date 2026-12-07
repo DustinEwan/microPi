@@ -20,8 +20,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/DustinEwan/ts2go/runtime/tsgo"
 	"github.com/MichaelKinsy/PiG/extensions/sdk"
-	"github.com/dusti/ts2go/runtime/tsgo"
 )
 
 // TS2GO_HOST_ABI_VERSION is the fingerprint of the "micropi/v1" ABI. ts2go

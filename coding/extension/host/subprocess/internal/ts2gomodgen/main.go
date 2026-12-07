@@ -28,7 +28,7 @@ func main() {
 func generate(out, libDir, ts2goRoot string) error {
 	files := map[string][]byte{
 		"pig/go.mod":   []byte("module github.com/MichaelKinsy/PiG\n\ngo 1.27.0\n"),
-		"ts2go/go.mod": []byte("module github.com/dusti/ts2go\n\ngo 1.26\n"),
+		"ts2go/go.mod": []byte("module github.com/DustinEwan/ts2go\n\ngo 1.26\n"),
 	}
 	if err := addFile(files, "pig/lib/ts2goext/ts2goext.go", "lib/ts2goext/ts2goext.go"); err != nil {
 		return err

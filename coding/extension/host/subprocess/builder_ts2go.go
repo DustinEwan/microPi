@@ -224,7 +224,7 @@ func writeTs2goModule(root, outDir, modulePath, hostImport, hostPkg, name string
 	if err != nil {
 		return err
 	}
-	goMod := fmt.Sprintf("module %s\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/MichaelKinsy/PiG v0.0.0\n\tgithub.com/MichaelKinsy/PiG/extensions/sdk v0.0.0\n\tgithub.com/dusti/ts2go %s\n)\n\nreplace github.com/MichaelKinsy/PiG => %s\n\nreplace github.com/MichaelKinsy/PiG/extensions/sdk => %s\n\nreplace github.com/dusti/ts2go => %s\n",
+	goMod := fmt.Sprintf("module %s\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/MichaelKinsy/PiG v0.0.0\n\tgithub.com/MichaelKinsy/PiG/extensions/sdk v0.0.0\n\tgithub.com/DustinEwan/ts2go %s\n)\n\nreplace github.com/MichaelKinsy/PiG => %s\n\nreplace github.com/MichaelKinsy/PiG/extensions/sdk => %s\n\nreplace github.com/DustinEwan/ts2go => %s\n",
 		modulePath, ts2goVersion, filepath.ToSlash(pigRoot), filepath.ToSlash(sdkRoot), filepath.ToSlash(ts2goRoot))
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(goMod), 0o644); err != nil {
 		return err
@@ -307,7 +307,7 @@ func knownExport(name string, exports []string) bool {
 }
 
 // ts2goModuleVersion returns the module version the generated go.mod requires
-// for github.com/dusti/ts2go. The module is replaced by a local path, so the
+// for github.com/DustinEwan/ts2go. The module is replaced by a local path, so the
 // version only needs to be a syntactically valid one; reading it from the
 // compiler binary would need the go tool on PATH, which a stripped host does
 // not have.
