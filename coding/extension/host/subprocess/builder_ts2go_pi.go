@@ -250,13 +250,21 @@ var (
 		"node:os":          "__pi_node_os.ts",
 		"node:path":        "__pi_node_path.ts",
 		"node:buffer":      "__pi_node_buffer.ts",
+		"node:events":      "__pi_node_events.ts",
+		"node:process":     "__pi_node_process.ts",
+		"node:url":         "__pi_node_url.ts",
+		"node:util":        "__pi_node_util.ts",
 	}
 	piNodeMembers = map[string][]string{
 		"node:fs":          {"existsSync", "readFileSync", "writeFileSync"},
 		"node:fs/promises": {"readFile", "writeFile"},
-		"node:os":          {"homedir"},
-		"node:path":        {"basename", "join", "resolve", "isAbsolute"},
+		"node:os":          {"homedir", "hostname", "tmpdir", "platform", "arch", "release", "type", "uptime", "loadavg", "totalmem", "freemem", "cpus", "endianness", "userInfo", "EOL"},
+		"node:path":        {"basename", "join", "resolve", "isAbsolute", "dirname", "extname", "normalize", "relative", "sep", "delimiter"},
 		"node:buffer":      {"toBase64"},
+		"node:events":      {"EventEmitter"},
+		"node:process":     {"argv", "pid", "platform", "version", "env", "exit", "cwd", "hrtime", "nextTick"},
+		"node:url":         {"fileURLToPath", "pathToFileURL", "URL"},
+		"node:util":        {"inspect", "format"},
 	}
 )
 
@@ -1388,16 +1396,146 @@ export function readFile(path: string, encoding?: string): string { return __ts2
 export function writeFile(path: string, content: string): void { __ts2goHost_writeFile(path, content); }
 `,
 	"node:os": `declare function __ts2goHost_homedir(): string;
+declare function __ts2goHost_osHostname(): string;
+declare function __ts2goHost_osTmpdir(): string;
+declare function __ts2goHost_osPlatform(): string;
+declare function __ts2goHost_osArch(): string;
+declare function __ts2goHost_osRelease(): string;
+declare function __ts2goHost_osType(): string;
+declare function __ts2goHost_osUptime(): number;
+declare function __ts2goHost_osLoadavg(): string;
+declare function __ts2goHost_osTotalmem(): number;
+declare function __ts2goHost_osFreemem(): number;
+declare function __ts2goHost_osCpus(): string;
+declare function __ts2goHost_osEol(): string;
+declare function __ts2goHost_osEndianness(): string;
+declare function __ts2goHost_osUserInfo(): string;
 export function homedir(): string { return __ts2goHost_homedir(); }
+export function hostname(): string { return __ts2goHost_osHostname(); }
+export function tmpdir(): string { return __ts2goHost_osTmpdir(); }
+export function platform(): string { return __ts2goHost_osPlatform(); }
+export function arch(): string { return __ts2goHost_osArch(); }
+export function release(): string { return __ts2goHost_osRelease(); }
+export function type(): string { return __ts2goHost_osType(); }
+export function uptime(): number { return __ts2goHost_osUptime(); }
+export function loadavg(): number[] { return JSON.parse(__ts2goHost_osLoadavg()); }
+export function totalmem(): number { return __ts2goHost_osTotalmem(); }
+export function freemem(): number { return __ts2goHost_osFreemem(); }
+export function cpus(): any[] { return JSON.parse(__ts2goHost_osCpus()); }
+export function endianness(): string { return __ts2goHost_osEndianness(); }
+export function userInfo(): any { return JSON.parse(__ts2goHost_osUserInfo()); }
+export const EOL: string = __ts2goHost_osEol();
 `,
 	"node:path": `declare function __ts2goHost_basename(path: string): string;
 declare function __ts2goHost_join(a: string, b: string): string;
 declare function __ts2goHost_pathResolve(base: string, path: string): string;
 declare function __ts2goHost_pathIsAbsolute(path: string): boolean;
+declare function __ts2goHost_pathDirname(path: string): string;
+declare function __ts2goHost_pathExtname(path: string): string;
+declare function __ts2goHost_pathNormalize(path: string): string;
+declare function __ts2goHost_pathRelative(base: string, path: string): string;
+declare function __ts2goHost_pathSep(): string;
+declare function __ts2goHost_pathDelimiter(): string;
 export function basename(path: string): string { return __ts2goHost_basename(path); }
 export function join(a: string, b: string): string { return __ts2goHost_join(a, b); }
 export function resolve(base: string, path: string): string { return __ts2goHost_pathResolve(base, path); }
 export function isAbsolute(path: string): boolean { return __ts2goHost_pathIsAbsolute(path); }
+export function dirname(path: string): string { return __ts2goHost_pathDirname(path); }
+export function extname(path: string): string { return __ts2goHost_pathExtname(path); }
+export function normalize(path: string): string { return __ts2goHost_pathNormalize(path); }
+export function relative(base: string, path: string): string { return __ts2goHost_pathRelative(base, path); }
+export const sep: string = __ts2goHost_pathSep();
+export const delimiter: string = __ts2goHost_pathDelimiter();
+`,
+	"node:url": `declare function __ts2goHost_urlFileURLToPath(url: string): string;
+declare function __ts2goHost_urlPathToFileURL(path: string): string;
+declare function __ts2goHost_urlParse(href: string, base: string): string;
+export function fileURLToPath(url: string): string { return __ts2goHost_urlFileURLToPath(url); }
+export function pathToFileURL(path: string): string { return __ts2goHost_urlPathToFileURL(path); }
+export class URL {
+  href: string;
+  origin: string;
+  protocol: string;
+  username: string;
+  password: string;
+  host: string;
+  hostname: string;
+  port: string;
+  pathname: string;
+  search: string;
+  hash: string;
+  searchParams: any;
+  constructor(input: string, base?: string) {
+    const parsed = JSON.parse(__ts2goHost_urlParse(input, base === undefined ? "" : base));
+    this.href = parsed.href;
+    this.origin = parsed.origin;
+    this.protocol = parsed.protocol;
+    this.username = parsed.username;
+    this.password = parsed.password;
+    this.host = parsed.host;
+    this.hostname = parsed.hostname;
+    this.port = parsed.port;
+    this.pathname = parsed.pathname;
+    this.search = parsed.search;
+    this.hash = parsed.hash;
+    this.searchParams = parsed.searchParams;
+  }
+  toString(): string { return this.href; }
+  toJSON(): any { return this.href; }
+}
+`,
+	"node:util": `declare function __ts2goHost_utilInspect(value: any): string;
+declare function __ts2goHost_utilFormat(format: string, args: any): string;
+export function inspect(value: any, options?: any): string { return __ts2goHost_utilInspect(value); }
+export function format(fmt: string, ...args: any[]): string { return __ts2goHost_utilFormat(fmt, args); }
+`,
+	"node:events": `declare function __ts2goHost_eventsEmitterCreate(self: any): number;
+declare function __ts2goHost_eventsOn(handle: number, name: string, handler: any): void;
+declare function __ts2goHost_eventsOnce(handle: number, name: string, handler: any): void;
+declare function __ts2goHost_eventsOff(handle: number, name: string, handler: any): void;
+declare function __ts2goHost_eventsRemoveAll(handle: number, name: string): void;
+declare function __ts2goHost_eventsEmit(handle: number, name: string, args: any): boolean;
+declare function __ts2goHost_eventsListenerCount(handle: number, name: string): number;
+declare function __ts2goHost_eventsEventNames(handle: number): string;
+export class EventEmitter {
+  __handle: number;
+  constructor() { this.__handle = __ts2goHost_eventsEmitterCreate(this); }
+  on(name: string, handler: any): any { __ts2goHost_eventsOn(this.__handle, name, handler); return this; }
+  addListener(name: string, handler: any): any { return this.on(name, handler); }
+  once(name: string, handler: any): any { __ts2goHost_eventsOnce(this.__handle, name, handler); return this; }
+  off(name: string, handler: any): any { __ts2goHost_eventsOff(this.__handle, name, handler); return this; }
+  removeListener(name: string, handler: any): any { return this.off(name, handler); }
+  removeAllListeners(name?: string): any { __ts2goHost_eventsRemoveAll(this.__handle, name === undefined ? "" : name); return this; }
+  emit(name: string, ...args: any[]): boolean { return __ts2goHost_eventsEmit(this.__handle, name, args); }
+  listenerCount(name: string): number { return __ts2goHost_eventsListenerCount(this.__handle, name); }
+  eventNames(): string[] { return JSON.parse(__ts2goHost_eventsEventNames(this.__handle)); }
+}
+`,
+	"node:process": `declare function __ts2goHost_processArgv(): string;
+declare function __ts2goHost_processPid(): number;
+declare function __ts2goHost_processExit(code: number): void;
+declare function __ts2goHost_processHrtime(): string;
+declare function __ts2goHost_processNextTick(handler: any): void;
+declare function __ts2goHost_processVersion(): string;
+declare function __ts2goHost_processEnv(): string;
+declare function __ts2goHost_osPlatform(): string;
+declare function __ts2goHost_cwd(): string;
+export const argv: string[] = JSON.parse(__ts2goHost_processArgv());
+export const pid: number = __ts2goHost_processPid();
+export const platform: string = __ts2goHost_osPlatform();
+export const version: string = __ts2goHost_processVersion();
+export const env: any = JSON.parse(__ts2goHost_processEnv());
+export function exit(code?: number): void { __ts2goHost_processExit(code === undefined ? 0 : code); }
+export function cwd(): string { return __ts2goHost_cwd(); }
+export function hrtime(prev?: any): any {
+  const now = JSON.parse(__ts2goHost_processHrtime());
+  if (prev === undefined) { return now; }
+  let sec = now[0] - prev[0];
+  let nsec = now[1] - prev[1];
+  if (nsec < 0) { sec = sec - 1; nsec = nsec + 1000000000; }
+  return [sec, nsec];
+}
+export function nextTick(handler: any): void { __ts2goHost_processNextTick(handler); }
 `,
 	"node:buffer": `export function toBase64(text: string): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
