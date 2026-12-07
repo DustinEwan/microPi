@@ -45,6 +45,10 @@ var NodeModules = map[string]string{
 	"node:os":          "node_os.ts",
 	"node:path":        "node_path.ts",
 	"node:buffer":      "node_buffer.ts",
+	"node:events":      "node_events.ts",
+	"node:process":     "node_process.ts",
+	"node:url":         "node_url.ts",
+	"node:util":        "node_util.ts",
 }
 
 // Canonical resolves a specifier through LegacyScopes to its canonical form.
