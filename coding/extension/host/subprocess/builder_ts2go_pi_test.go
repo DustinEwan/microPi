@@ -457,6 +457,37 @@ export default function (pi: any): void {
 	}
 }
 
+func TestTs2goBridgeSchemaStubHasTypeBoxMethods(t *testing.T) {
+	// The TypeBox builder surface pi extensions rely on (Type.Object/String/
+	// Optional/...). Each method must exist on both the ambient __pi_Schema and
+	// the pi-ai __pi_SchemaImpl or ts2go reports TSG3002 for the member.
+	methods := []string{
+		"Optional(x: any): any",
+		"Nullable(x: any): any",
+		"Number(x?: any): any",
+		"Integer(x?: any): any",
+		"Boolean(x?: any): any",
+		"Array(x: any): any",
+		"Union(...args: any[]): any",
+		"Intersect(...args: any[]): any",
+		"Record(...args: any[]): any",
+		"Literal(...args: any[]): any",
+		"Enum(x: any): any",
+		"Tuple(...args: any[]): any",
+		"Partial(x: any): any",
+		"Pick(x: any, ...args: any[]): any",
+		"Omit(x: any, ...args: any[]): any",
+	}
+	for _, m := range methods {
+		if !strings.Contains(piAPIShim, m) {
+			t.Errorf("piAPIShim __pi_Schema missing method %q", m)
+		}
+		if !strings.Contains(piTypeStub, m) {
+			t.Errorf("piTypeStub __pi_SchemaImpl missing method %q", m)
+		}
+	}
+}
+
 func TestTs2goBridgePerformanceNowAlias(t *testing.T) {
 	dir := t.TempDir()
 	entry := "index.ts"

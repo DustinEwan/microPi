@@ -99,6 +99,28 @@ declare const process: any;
 class __pi_Schema {
   Object(x: any): any { return x; }
   String(x?: any): any { return { type: "string", description: x && x.description ? x.description : "" }; }
+  Number(x?: any): any { return { type: "number" }; }
+  Integer(x?: any): any { return { type: "integer" }; }
+  Boolean(x?: any): any { return { type: "boolean" }; }
+  Any(...args: any[]): any { return {}; }
+  Unknown(...args: any[]): any { return {}; }
+  Never(...args: any[]): any { return {}; }
+  Null(...args: any[]): any { return { type: "null" }; }
+  Optional(x: any): any { return x; }
+  Nullable(x: any): any { return x; }
+  Array(x: any): any { return { type: "array", items: x }; }
+  Tuple(...args: any[]): any { return { type: "array" }; }
+  Union(...args: any[]): any { return { anyOf: args }; }
+  Intersect(...args: any[]): any { return { allOf: args }; }
+  Record(...args: any[]): any { return { type: "object" }; }
+  Literal(...args: any[]): any { return {}; }
+  Enum(x: any): any { return { enum: x }; }
+  TemplateLiteral(...args: any[]): any { return { type: "string" }; }
+  Partial(x: any): any { return x; }
+  Required(x: any): any { return x; }
+  Pick(x: any, ...args: any[]): any { return x; }
+  Omit(x: any, ...args: any[]): any { return x; }
+  KeyOf(x: any): any { return {}; }
 }
 const __pi_schema: any = new __pi_Schema();
 function __pi_fg(color: string, text: string): string { return text; }
@@ -1635,6 +1657,28 @@ export function stripTerminalSequences(text: string): string { return __ts2goHos
 const piTypeStub = `class __pi_SchemaImpl {
   Object(x: any): any { return x; }
   String(x?: any): any { return { type: "string", description: x && x.description ? x.description : "" }; }
+  Number(x?: any): any { return { type: "number" }; }
+  Integer(x?: any): any { return { type: "integer" }; }
+  Boolean(x?: any): any { return { type: "boolean" }; }
+  Any(...args: any[]): any { return {}; }
+  Unknown(...args: any[]): any { return {}; }
+  Never(...args: any[]): any { return {}; }
+  Null(...args: any[]): any { return { type: "null" }; }
+  Optional(x: any): any { return x; }
+  Nullable(x: any): any { return x; }
+  Array(x: any): any { return { type: "array", items: x }; }
+  Tuple(...args: any[]): any { return { type: "array" }; }
+  Union(...args: any[]): any { return { anyOf: args }; }
+  Intersect(...args: any[]): any { return { allOf: args }; }
+  Record(...args: any[]): any { return { type: "object" }; }
+  Literal(...args: any[]): any { return {}; }
+  Enum(x: any): any { return { enum: x }; }
+  TemplateLiteral(...args: any[]): any { return { type: "string" }; }
+  Partial(x: any): any { return x; }
+  Required(x: any): any { return x; }
+  Pick(x: any, ...args: any[]): any { return x; }
+  Omit(x: any, ...args: any[]): any { return x; }
+  KeyOf(x: any): any { return {}; }
 }
 export const __pi_schema = new __pi_SchemaImpl();
 `
