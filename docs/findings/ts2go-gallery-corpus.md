@@ -85,6 +85,17 @@ High-frequency families:
 
 ## What has landed since this run
 
+- **node:child_process shim** (microPi `9d9bb00d7`): `execSync`/`execFileSync`/
+  `spawnSync` host bridges (`lib/ts2goext/childprocess.go`); args cross the bridge
+  as JSON strings (host decls reject arrays). Also fixed `fs.readdirSync` to return
+  a JSON string for the same reason.
+- **node:crypto shim** (microPi `e78ca054d`): `createHash`/`createHmac`/
+  `randomUUID`/`randomBytes`/`randomInt`/`timingSafeEqual` host bridges
+  (`lib/ts2goext/crypto.go`). Stateful Hash/Hmac TS classes buffer data and call
+  the host once at `digest()`; `randomBytes` returns an object with a
+  `toString(encoding)` because ts2go forbids `.toString` on string receivers.
+  Covers the dominant corpus crypto surface (~855 of uses). Cipher/key/X509
+  members remain unshimmed.
 - **`process` global** (ts2go `67085f2`, microPi `246a24efc`): validate allow-list
   (`env/platform/cwd/exit/argv/pid/version`), emitter → `tsgo.Process`, runtime
   `runtime/tsgo/process.go`, embedded in the regenerated toolchain/module zips.

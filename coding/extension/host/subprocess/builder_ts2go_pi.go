@@ -874,6 +874,28 @@ func piStubTarget(spec string) string {
 	return ""
 }
 
+// piBareNodeBuiltins are Node builtin specifiers that extensions sometimes
+// write without the "node:" prefix (import fs from "fs"). They resolve to the
+// same synthesized shims as their node:-prefixed forms. Only the specifiers
+// measured in the gallery corpus are aliased.
+var piBareNodeBuiltins = []string{"fs", "path", "crypto"}
+
+func init() {
+	for _, bare := range piBareNodeBuiltins {
+		spec := "node:" + bare
+		target, ok := piNodeModules[spec]
+		if !ok {
+			continue
+		}
+		if _, exists := piNodeModules[bare]; exists {
+			continue
+		}
+		piNodeModules[bare] = target
+		piNodeMembers[bare] = piNodeMembers[spec]
+		piNodeStubs[bare] = piNodeStubs[spec]
+	}
+}
+
 // rewritePiNodeImports turns namespace imports into explicit named imports of
 // only the node APIs the host can implement. Other members stay unresolved and
 // are reported by ts2go instead of acquiring invented behavior.

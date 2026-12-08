@@ -423,6 +423,40 @@ export default function (pi: any): void {
 	}
 }
 
+func TestTs2goBridgeBareNodeBuiltinAlias(t *testing.T) {
+	dir := t.TempDir()
+	entry := "index.ts"
+	source := `import * as fs from "fs";
+import * as path from "path";
+import { createHash } from "crypto";
+export default function (pi: any): void {
+  pi.registerCommand("bare", { description: "bare", handler: () => {
+    fs.existsSync("/tmp");
+    path.join("a", "b");
+    createHash("sha256").update("x").digest("hex");
+  } });
+}
+`
+	writeBridgeSource(t, dir, entry, source)
+	if err := synthesizePiAPIBridge(dir, entry); err != nil {
+		t.Fatalf("synthesizePiAPIBridge: %v", err)
+	}
+	staged := readBridgeFile(t, dir, entry)
+	if strings.Contains(staged, `from "fs"`) || strings.Contains(staged, `from "crypto"`) || strings.Contains(staged, `from "path"`) {
+		t.Errorf("staged source still imports bare fs/path/crypto")
+	}
+	cfg := readBridgeConfig(t, dir)
+	aliases, ok := cfg["moduleAliases"].(map[string]any)
+	if !ok {
+		t.Fatalf("moduleAliases missing: %v", cfg)
+	}
+	for spec, want := range map[string]string{"fs": "__pi_node_fs.ts", "path": "__pi_node_path.ts", "crypto": "__pi_node_crypto.ts"} {
+		if aliases[spec] != want {
+			t.Errorf("moduleAliases[%q] = %v, want %q", spec, aliases[spec], want)
+		}
+	}
+}
+
 func TestTs2goBridgePerformanceNowAlias(t *testing.T) {
 	dir := t.TempDir()
 	entry := "index.ts"
