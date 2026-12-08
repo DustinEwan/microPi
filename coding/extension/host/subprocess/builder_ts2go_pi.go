@@ -60,6 +60,33 @@ declare function __ts2goHost_currentUserText(): string;
 declare function __ts2goHost_promptMatch(text: string): string;
 declare function __ts2goHost_sendUserMessage(content: string, deliverAs: string): void;
 declare function __ts2goHost_switchSessionAndSend(path: string, customType: string, content: string, display: string): boolean;
+declare function __ts2goHost_setStatus(key: string, text: string): void;
+declare function __ts2goHost_clearStatus(key: string): void;
+declare function __ts2goHost_setEditorText(text: string): void;
+declare function __ts2goHost_setTitle(title: string): void;
+declare function __ts2goHost_setHiddenThinkingLabel(label: string): void;
+declare function __ts2goHost_setWorkingVisible(visible: boolean): void;
+declare function __ts2goHost_setWorkingMessage(message: string): void;
+declare function __ts2goHost_setWorkingIndicator(options: string): void;
+declare function __ts2goHost_setTheme(name: string): boolean;
+declare function __ts2goHost_isIdle(): boolean;
+declare function __ts2goHost_shutdown(): void;
+declare function __ts2goHost_getContextUsage(): string;
+declare function __ts2goHost_sessionBranch(): string;
+declare function __ts2goHost_sessionFile(): string;
+declare function __ts2goHost_setThinkingLevel(level: string): void;
+declare function __ts2goHost_getThinkingLevel(): string;
+declare function __ts2goHost_setLabel(entryID: string, label: string): void;
+declare function __ts2goHost_getFlag(name: string): string;
+declare function __ts2goHost_getAllTools(): string;
+declare function __ts2goHost_getActiveTools(): string;
+declare function __ts2goHost_getCommands(): string;
+declare function __ts2goHost_appendEntry(customType: string, data: string): void;
+declare function __ts2goHost_setActiveTools(tools: string): void;
+declare function __ts2goHost_setModel(model: string): boolean;
+declare function __ts2goHost_modelComplete(model: string, request: string, options: string): string;
+declare function __ts2goHost_hasConfiguredAuth(model: string): boolean;
+declare function __ts2goHost_unsupported(method: string): void;
 declare const performance: { now(): number };
 declare const process: any;
 class __pi_Schema {
@@ -121,6 +148,8 @@ class SessionManager {
   getSessionDir(): string { return __ts2goHost_sessionDir(); }
   getEntries(): any[] { return JSON.parse(__ts2goHost_sessionEntries()); }
   getLabel(id: string): string { return ""; }
+  getBranch(): any[] { return JSON.parse(__ts2goHost_sessionBranch()); }
+  getSessionFile(): string { return __ts2goHost_sessionFile(); }
 }
 class UI {
   notify(message: string, kind: string): void { __ts2goHost_notify(message, kind); }
@@ -136,6 +165,20 @@ class UI {
     return chosen ? items[0] : "";
   }
   custom(factory: (...args: any[]) => any, opts?: any): any { return __ts2goHost_customTui(); }
+  setStatus(key: string, text?: string): void { if (text === undefined) { __ts2goHost_clearStatus(key); } else { __ts2goHost_setStatus(key, text); } }
+  setEditorText(text: string): void { __ts2goHost_setEditorText(text); }
+  setTitle(title: string): void { __ts2goHost_setTitle(title); }
+  setHiddenThinkingLabel(label: string): void { __ts2goHost_setHiddenThinkingLabel(label); }
+  setWorkingVisible(visible: boolean): void { __ts2goHost_setWorkingVisible(visible); }
+  setWorkingMessage(message: string): void { __ts2goHost_setWorkingMessage(message); }
+  setWorkingIndicator(options: any): void { __ts2goHost_setWorkingIndicator(JSON.stringify(options)); }
+  setTheme(theme: string): boolean { return __ts2goHost_setTheme(theme); }
+  setFooter(factory: any): void { __ts2goHost_unsupported("setFooter"); }
+  setHeader(factory: any): void { __ts2goHost_unsupported("setHeader"); }
+  setEditorComponent(factory: any): void { __ts2goHost_unsupported("setEditorComponent"); }
+  addAutocompleteProvider(provider: any): void { __ts2goHost_unsupported("addAutocompleteProvider"); }
+  editor(title: string, initial?: string): any { __ts2goHost_unsupported("editor"); return undefined; }
+  input(title: string, placeholder?: string): any { __ts2goHost_unsupported("input"); return undefined; }
 }
 declare function __ts2goHost_getenv(name: string): string;
 declare function __ts2goHost_modelFind(provider: string, id: string): string;
@@ -148,6 +191,10 @@ class ModelRegistry {
   streamSimple(model: any, request: any, options?: any): any {
     return JSON.parse(__ts2goHost_modelStream(JSON.stringify(model), JSON.stringify(request), JSON.stringify(options || {})));
   }
+  complete(model: any, request: any, options?: any): any {
+    return JSON.parse(__ts2goHost_modelComplete(JSON.stringify(model), JSON.stringify(request), JSON.stringify(options || {})));
+  }
+  hasConfiguredAuth(model: any): boolean { return __ts2goHost_hasConfiguredAuth(JSON.stringify(model)); }
 }
 class Context {
   ui: UI;
@@ -156,6 +203,9 @@ class Context {
   constructor() { this.ui = new UI(); this.sessionManager = new SessionManager(); this.modelRegistry = new ModelRegistry(); }
   hasUI(): boolean { return __ts2goHost_hasUI(); }
   cwd(): string { return __ts2goHost_cwd(); }
+  isIdle(): boolean { return __ts2goHost_isIdle(); }
+  shutdown(): void { __ts2goHost_shutdown(); }
+  getContextUsage(): any { const raw = __ts2goHost_getContextUsage(); return raw === "" ? undefined : JSON.parse(raw); }
 }
 class Pi {
   async exec(command: string, args: string[]): Promise<any> { return JSON.parse(__ts2goHost_execJSON(command, JSON.stringify(args))); }
@@ -179,6 +229,20 @@ class Pi {
     const h = handler;
     __ts2goHost_registerEventHandler(event, () => { h(event, new Context()); });
   }
+  setThinkingLevel(level: string): void { __ts2goHost_setThinkingLevel(level); }
+  getThinkingLevel(): string { return __ts2goHost_getThinkingLevel(); }
+  setLabel(entryID: string, label: string): void { __ts2goHost_setLabel(entryID, label); }
+  getFlag(name: string): any { const raw = __ts2goHost_getFlag(name); return raw === "" ? undefined : JSON.parse(raw); }
+  getAllTools(): any[] { return JSON.parse(__ts2goHost_getAllTools()); }
+  getActiveTools(): any[] { return JSON.parse(__ts2goHost_getActiveTools()); }
+  getCommands(): any[] { return JSON.parse(__ts2goHost_getCommands()); }
+  appendEntry(customType: string, data?: any): void { __ts2goHost_appendEntry(customType, JSON.stringify(data === undefined ? null : data)); }
+  setActiveTools(tools: string[]): void { __ts2goHost_setActiveTools(JSON.stringify(tools)); }
+  setModel(model: any): boolean { return __ts2goHost_setModel(JSON.stringify(model)); }
+  registerFlag(name: string, options: any): void { __ts2goHost_unsupported("registerFlag"); }
+  registerShortcut(key: any, options: any): void { __ts2goHost_unsupported("registerShortcut"); }
+  registerMessageRenderer(type: string, renderer: any): void { __ts2goHost_unsupported("registerMessageRenderer"); }
+  registerEntryRenderer(type: string, renderer: any): void { __ts2goHost_unsupported("registerEntryRenderer"); }
 }
 function __pi_register(extension: (pi: Pi) => void): void { extension(new Pi()); }
 `

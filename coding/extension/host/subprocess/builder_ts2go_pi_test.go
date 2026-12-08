@@ -168,6 +168,72 @@ func TestTs2goBridgeShimMethodCallsDeclaredHostFunction(t *testing.T) {
 	}
 }
 
+// TestTs2goBridgeHostMethodBridges covers the T32 bucket-A shim: the host
+// methods added to the piAPIShim classes must (a) appear in the staged source
+// and (b) be extracted into hostDeclarations so the compiler resolves them.
+func TestTs2goBridgeHostMethodBridges(t *testing.T) {
+	dir := t.TempDir()
+	entry := "index.ts"
+	if err := os.WriteFile(filepath.Join(dir, entry), []byte("export default function (pi: any): void {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := synthesizePiAPIBridge(dir, entry); err != nil {
+		t.Fatalf("synthesizePiAPIBridge: %v", err)
+	}
+
+	staged := readBridgeFile(t, dir, entry)
+	for _, want := range []string{
+		"setStatus(key: string, text?: string): void",
+		"setEditorText(text: string): void",
+		"setTitle(title: string): void",
+		"setHiddenThinkingLabel(label: string): void",
+		"setWorkingVisible(visible: boolean): void",
+		"setWorkingMessage(message: string): void",
+		"setWorkingIndicator(options: any): void",
+		"setTheme(theme: string): boolean",
+		"isIdle(): boolean",
+		"shutdown(): void",
+		"getContextUsage(): any",
+		"getBranch(): any[]",
+		"getSessionFile(): string",
+		"setThinkingLevel(level: string): void",
+		"getThinkingLevel(): string",
+		"setLabel(entryID: string, label: string): void",
+		"getFlag(name: string): any",
+		"getAllTools(): any[]",
+		"getActiveTools(): any[]",
+		"getCommands(): any[]",
+		"appendEntry(customType: string, data?: any): void",
+		"setActiveTools(tools: string[]): void",
+		"setModel(model: any): boolean",
+		"complete(model: any, request: any, options?: any): any",
+		"hasConfiguredAuth(model: any): boolean",
+	} {
+		if !strings.Contains(staged, want) {
+			t.Errorf("staged shim missing method %q", want)
+		}
+	}
+
+	cfg := readBridgeConfig(t, dir)
+	decls, ok := cfg["hostDeclarations"].(map[string]any)
+	if !ok {
+		t.Fatalf("hostDeclarations missing: %v", cfg)
+	}
+	for _, name := range []string{
+		"setStatus", "clearStatus", "setEditorText", "setTitle", "setHiddenThinkingLabel",
+		"setWorkingVisible", "setWorkingMessage", "setWorkingIndicator", "setTheme",
+		"isIdle", "shutdown", "getContextUsage", "sessionBranch", "sessionFile",
+		"setThinkingLevel", "getThinkingLevel", "setLabel", "getFlag", "getAllTools",
+		"getActiveTools", "getCommands", "appendEntry", "setActiveTools", "setModel",
+		"modelComplete", "hasConfiguredAuth", "unsupported",
+	} {
+		decl, ok := decls[name].(map[string]any)
+		if !ok || !strings.HasPrefix(decl["ts"].(string), "declare function __ts2goHost_"+name+"(") {
+			t.Errorf("hostDeclarations[%q] = %v", name, decls[name])
+		}
+	}
+}
+
 func TestTs2goBridgeGenericToolDefinitionIsTypeOnly(t *testing.T) {
 	dir := t.TempDir()
 	entry := "index.ts"
