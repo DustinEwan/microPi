@@ -67,6 +67,16 @@ func buildTs2go(ctx context.Context, cacheRoot, srcDir, outPath, name string) er
 	if err := stageTs2goSource(stageSource, workDir); err != nil {
 		return fmt.Errorf("stage ts2go source: %w", err)
 	}
+	// The ts2go compiler resolves bare specifiers by walking node_modules in
+	// the staged source tree, so an extension that declares dependencies must
+	// carry its node_modules into workDir or every bare import fails with
+	// TSG1004/TSG0001. Directory staging already copies a node_modules that
+	// sits inside the staged tree; single-file entries and source-mapped
+	// directories stage without it, so materialize the package's own
+	// node_modules when the staged tree does not carry one.
+	if err := ts2goMaterializeNodeModules(findPackageRoot(srcDir), workDir); err != nil {
+		return fmt.Errorf("stage node_modules: %w", err)
+	}
 	configPath := filepath.Join(workDir, "ts2go.json")
 	data, err := os.ReadFile(configPath)
 	if os.IsNotExist(err) {
@@ -346,6 +356,24 @@ func ts2goModuleVersion() (string, error) {
 
 // copyDirContents copies a source tree into a temporary build directory.
 func copyDirContents(src, dst string, skip map[string]bool) error {
+	return copyDirContentsGuarded(src, dst, skip, map[string]bool{})
+}
+
+// copyDirContentsGuarded copies a source tree, tracking the real paths of the
+// directories on the current recursion path. ancestors holds symlink-resolved
+// paths, so a symlink loop (a directory that is its own ancestor) terminates
+// instead of exhausting the stack; two links to the same target on different
+// branches still copy independently.
+func copyDirContentsGuarded(src, dst string, skip, ancestors map[string]bool) error {
+	real, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		return err
+	}
+	if ancestors[real] {
+		return nil
+	}
+	ancestors[real] = true
+	defer delete(ancestors, real)
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		return err
@@ -356,11 +384,19 @@ func copyDirContents(src, dst string, skip map[string]bool) error {
 		}
 		from := filepath.Join(src, entry.Name())
 		to := filepath.Join(dst, entry.Name())
-		if entry.IsDir() {
+		// DirEntry.IsDir() is Lstat-based: a symlink to a directory reports
+		// false, and the file branch then fails with "is a directory". npm and
+		// pnpm layouts are full of such links, so Stat (which follows the link)
+		// decides the branch and symlinked directories copy as real trees.
+		info, err := os.Stat(from)
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
 			if err := os.MkdirAll(to, 0o755); err != nil {
 				return err
 			}
-			if err := copyDirContents(from, to, skip); err != nil {
+			if err := copyDirContentsGuarded(from, to, skip, ancestors); err != nil {
 				return err
 			}
 			continue
@@ -374,6 +410,29 @@ func copyDirContents(src, dst string, skip map[string]bool) error {
 		}
 	}
 	return nil
+}
+
+// ts2goMaterializeNodeModules copies pkgRoot's node_modules into the staged
+// tree at workDir/node_modules so the ts2go compiler can resolve bare
+// specifiers there. A node_modules the source staging already copied is left
+// untouched; a package without dependencies stages nothing.
+func ts2goMaterializeNodeModules(pkgRoot, workDir string) error {
+	dst := filepath.Join(workDir, "node_modules")
+	if _, err := os.Stat(dst); err == nil {
+		return nil
+	}
+	src := filepath.Join(pkgRoot, "node_modules")
+	info, err := os.Stat(src)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if !info.IsDir() {
+		return nil
+	}
+	return copyDirContents(src, dst, nil)
 }
 
 // ts2goJsEntryToTS renames a staged JavaScript entry to its .ts counterpart.
