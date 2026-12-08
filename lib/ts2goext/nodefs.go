@@ -1,0 +1,89 @@
+// Node filesystem host bridges for the ts2go-generated Pi extensions. These
+// implement the __ts2goHost_* declarations surfaced by the node:fs shim in
+// builder_ts2go_pi.go. Option arguments are passed through as raw values and
+// interpreted here so the TypeScript shim stays a thin wrapper.
+package ts2goext
+
+import (
+	"os"
+
+	"github.com/DustinEwan/ts2go/runtime/tsgo"
+)
+
+// optBool extracts a boolean from a node-style options argument, which may be
+// undefined, a bare boolean, or an object carrying the named field.
+func optBool(opts tsgo.Value, key string) bool {
+	if opts.IsUndefined() || opts.IsNull() {
+		return false
+	}
+	if opts.Kind() == tsgo.KindObject {
+		return tsgo.Get(opts, tsgo.String(key)).ToBoolean()
+	}
+	return opts.ToBoolean()
+}
+
+// AppendFileSync implements __ts2goHost_appendFileSync.
+func AppendFileSync(path, content tsgo.Value) tsgo.Value {
+	f, err := os.OpenFile(txt(path), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return tsgo.Undefined
+	}
+	defer func() { _ = f.Close() }()
+	_, _ = f.WriteString(txt(content))
+	return tsgo.Undefined
+}
+
+// MkdirSync implements __ts2goHost_mkdirSync.
+func MkdirSync(path, opts tsgo.Value) tsgo.Value {
+	if optBool(opts, "recursive") {
+		_ = os.MkdirAll(txt(path), 0o755)
+	} else {
+		_ = os.Mkdir(txt(path), 0o755)
+	}
+	return tsgo.Undefined
+}
+
+// ReaddirSync implements __ts2goHost_readdirSync.
+func ReaddirSync(path tsgo.Value) tsgo.Value {
+	entries, err := os.ReadDir(txt(path))
+	if err != nil {
+		return tsgo.NewArray()
+	}
+	vals := make([]tsgo.Value, 0, len(entries))
+	for _, entry := range entries {
+		vals = append(vals, strv(entry.Name()))
+	}
+	return tsgo.NewArray(vals...)
+}
+
+// RmSync implements __ts2goHost_rmSync.
+func RmSync(path, opts tsgo.Value) tsgo.Value {
+	if optBool(opts, "recursive") {
+		_ = os.RemoveAll(txt(path))
+	} else {
+		_ = os.Remove(txt(path))
+	}
+	return tsgo.Undefined
+}
+
+// UnlinkSync implements __ts2goHost_unlinkSync.
+func UnlinkSync(path tsgo.Value) tsgo.Value {
+	_ = os.Remove(txt(path))
+	return tsgo.Undefined
+}
+
+// CopyFileSync implements __ts2goHost_copyFileSync.
+func CopyFileSync(src, dest tsgo.Value) tsgo.Value {
+	data, err := os.ReadFile(txt(src))
+	if err != nil {
+		return tsgo.Undefined
+	}
+	_ = os.WriteFile(txt(dest), data, 0o644)
+	return tsgo.Undefined
+}
+
+// AccessSync implements __ts2goHost_accessSync.
+func AccessSync(path tsgo.Value) tsgo.Value {
+	_, _ = os.Stat(txt(path))
+	return tsgo.Undefined
+}
