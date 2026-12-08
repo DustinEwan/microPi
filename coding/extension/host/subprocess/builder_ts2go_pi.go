@@ -1497,6 +1497,14 @@ const piDynamicBorderStub = `class __pi_DynamicBorderImpl {
 export function __pi_DynamicBorder(format?: (s: string) => string): any { return new __pi_DynamicBorderImpl(format); }
 `
 const piTUIStub = `export function hyperlink(text: string, url: string): string { return text; }
+declare function __ts2goHost_visibleWidth(text: string): number;
+declare function __ts2goHost_truncateToWidth(text: string, maxWidth: number, ellipsis: string, pad: boolean): string;
+declare function __ts2goHost_stripTerminalSequences(text: string): string;
+export function visibleWidth(text: string): number { return __ts2goHost_visibleWidth(text); }
+export function truncateToWidth(text: string, maxWidth: number, ellipsis: string = "...", pad: boolean = false): string {
+  return __ts2goHost_truncateToWidth(text, maxWidth, ellipsis, pad);
+}
+export function stripTerminalSequences(text: string): string { return __ts2goHost_stripTerminalSequences(text); }
 ` + piTUIValueStub
 
 const piTypeStub = `class __pi_SchemaImpl {
