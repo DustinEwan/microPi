@@ -476,9 +476,43 @@ func ts2goStageRoot(entry string) string {
 		return filepath.Dir(mapped)
 	}
 	if isSingleFileEntry(entry) {
+		// A .ts entry sitting at its own package root that has sibling .ts
+		// sources is the entry of a multi-file package: staging only the file
+		// drops the siblings and ts2go fails to resolve "./config.ts" etc. Stage
+		// the package root so the whole source tree compiles. A nested entry (the
+		// bundled single-file examples) or a lone entry stages as its own file.
+		if filepath.Dir(entry) == root && packageHasTsSibling(root, entry) {
+			return root
+		}
 		return entry
 	}
 	return root
+}
+
+// packageHasTsSibling reports whether dir holds a .ts source other than entry,
+// i.e. the entry belongs to a multi-file package rather than standing alone.
+// Only the package root is scanned: a published package's sibling sources sit
+// beside its entry, and a recursive walk would drag every nested fixture into
+// the decision.
+func packageHasTsSibling(dir, entry string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if !strings.HasSuffix(name, ".ts") || strings.HasSuffix(name, ".d.ts") {
+			continue
+		}
+		if filepath.Join(dir, name) == entry {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 // isSingleFileEntry reports whether entry is a standalone single-file
