@@ -356,6 +356,7 @@ var (
 	piNewError            = regexp.MustCompile(`\bnew[ \t]+Error[ \t]*\(`)
 	piNodeModules         = map[string]string{
 		"node:child_process": "__pi_node_child_process.ts",
+		"node:crypto":        "__pi_node_crypto.ts",
 		"node:fs":          "__pi_node_fs.ts",
 		"node:fs/promises": "__pi_node_fs_promises.ts",
 		"node:os":          "__pi_node_os.ts",
@@ -368,6 +369,7 @@ var (
 	}
 	piNodeMembers = map[string][]string{
 		"node:child_process": {"execSync", "execFileSync", "spawnSync"},
+		"node:crypto":        {"createHash", "createHmac", "randomUUID", "randomBytes", "randomInt", "timingSafeEqual"},
 		"node:fs":          {"existsSync", "readFileSync", "writeFileSync", "appendFileSync", "mkdirSync", "readdirSync", "rmSync", "unlinkSync", "copyFileSync", "accessSync"},
 		"node:fs/promises": {"readFile", "writeFile"},
 		"node:os":          {"homedir", "hostname", "tmpdir", "platform", "arch", "release", "type", "uptime", "loadavg", "totalmem", "freemem", "cpus", "endianness", "userInfo", "EOL"},
@@ -1622,6 +1624,43 @@ declare function __ts2goHost_spawnSync(file: string, args: string, opts: any): a
 export function execSync(command: string, opts?: any): string { return __ts2goHost_execSync(command, opts); }
 export function execFileSync(file: string, args?: string[], opts?: any): string { return __ts2goHost_execFileSync(file, JSON.stringify(args || []), opts); }
 export function spawnSync(file: string, args?: string[], opts?: any): any { return __ts2goHost_spawnSync(file, JSON.stringify(args || []), opts); }
+`,
+	"node:crypto": `declare function __ts2goHost_hash(algo: string, data: string, encoding: string): string;
+declare function __ts2goHost_hmac(algo: string, key: string, data: string, encoding: string): string;
+declare function __ts2goHost_randomBytesHex(n: number): string;
+declare function __ts2goHost_randomBytesEncode(hexstr: string, encoding: string): string;
+declare function __ts2goHost_randomUUID(seed: string): string;
+declare function __ts2goHost_randomInt(lo: number, hi: number): number;
+declare function __ts2goHost_timingSafeEqual(a: string, b: string): boolean;
+class __pi_Hash {
+  algo: string;
+  buf: string;
+  constructor(algo: string) { this.algo = algo; this.buf = ""; }
+  update(data: string): __pi_Hash { this.buf = this.buf + data; return this; }
+  digest(encoding?: string): string { return __ts2goHost_hash(this.algo, this.buf, encoding || "hex"); }
+}
+class __pi_Hmac {
+  algo: string;
+  key: string;
+  buf: string;
+  constructor(algo: string, key: string) { this.algo = algo; this.key = key; this.buf = ""; }
+  update(data: string): __pi_Hmac { this.buf = this.buf + data; return this; }
+  digest(encoding?: string): string { return __ts2goHost_hmac(this.algo, this.key, this.buf, encoding || "hex"); }
+}
+class __pi_RandomBytes {
+  hex: string;
+  constructor(hex: string) { this.hex = hex; }
+  toString(encoding?: string): string {
+    if (!encoding || encoding === "hex") { return this.hex; }
+    return __ts2goHost_randomBytesEncode(this.hex, encoding);
+  }
+}
+export function createHash(algo: string): __pi_Hash { return new __pi_Hash(algo); }
+export function createHmac(algo: string, key: string): __pi_Hmac { return new __pi_Hmac(algo, key); }
+export function randomUUID(): string { return __ts2goHost_randomUUID(""); }
+export function randomBytes(n: number): __pi_RandomBytes { return new __pi_RandomBytes(__ts2goHost_randomBytesHex(n)); }
+export function randomInt(min: number, max?: number): number { return __ts2goHost_randomInt(max === undefined ? 0 : min, max === undefined ? min : max); }
+export function timingSafeEqual(a: string, b: string): boolean { return __ts2goHost_timingSafeEqual(a, b); }
 `,
 	"node:fs": `declare function __ts2goHost_fileExists(path: string): boolean;
 declare function __ts2goHost_readFile(path: string): string;

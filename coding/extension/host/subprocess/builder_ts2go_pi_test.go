@@ -387,6 +387,42 @@ export default function (pi: any): void {
 	}
 }
 
+func TestTs2goBridgeCryptoBuiltinImportUseHostShim(t *testing.T) {
+	dir := t.TempDir()
+	entry := "index.ts"
+	source := `import { createHash, createHmac, randomUUID, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+export default function (pi: any): void {
+  pi.registerCommand("cx", { description: "cx", handler: () => {
+    createHash("sha256").update("x").digest("hex");
+    createHmac("sha256", "k").update("x").digest("hex");
+    randomUUID(); randomBytes(8).toString("hex"); randomInt(1, 9); timingSafeEqual("a", "a");
+  } });
+}
+`
+	writeBridgeSource(t, dir, entry, source)
+	if err := synthesizePiAPIBridge(dir, entry); err != nil {
+		t.Fatalf("synthesizePiAPIBridge: %v", err)
+	}
+	staged := readBridgeFile(t, dir, entry)
+	if strings.Contains(staged, `from "node:crypto"`) {
+		t.Errorf("staged source still imports node:crypto")
+	}
+	cfg := readBridgeConfig(t, dir)
+	aliases, ok := cfg["moduleAliases"].(map[string]any)
+	if !ok {
+		t.Fatalf("moduleAliases missing: %v", cfg)
+	}
+	if aliases["node:crypto"] != "__pi_node_crypto.ts" {
+		t.Errorf("moduleAliases[node:crypto] = %v, want __pi_node_crypto.ts", aliases["node:crypto"])
+	}
+	stub := readBridgeFile(t, dir, "__pi_node_crypto.ts")
+	for _, name := range []string{"__ts2goHost_hash", "__ts2goHost_hmac", "__ts2goHost_randomUUID", "__ts2goHost_randomBytesHex", "__ts2goHost_randomInt", "__ts2goHost_timingSafeEqual"} {
+		if !strings.Contains(stub, name) {
+			t.Errorf("crypto stub does not use %s", name)
+		}
+	}
+}
+
 func TestTs2goBridgePerformanceNowAlias(t *testing.T) {
 	dir := t.TempDir()
 	entry := "index.ts"
