@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -481,12 +482,32 @@ func ts2goStageRoot(entry string) string {
 		// drops the siblings and ts2go fails to resolve "./config.ts" etc. Stage
 		// the package root so the whole source tree compiles. A nested entry (the
 		// bundled single-file examples) or a lone entry stages as its own file.
-		if filepath.Dir(entry) == root && packageHasTsSibling(root, entry) {
+		// Sources may also live in subdirectories (src/, lib/), which the root
+		// sibling scan misses; an entry that references a local relative module is
+		// equally a multi-file package and stages its whole root.
+		if filepath.Dir(entry) == root && (packageHasTsSibling(root, entry) || entryReferencesLocalModules(entry)) {
 			return root
 		}
 		return entry
 	}
 	return root
+}
+
+// piLocalModuleRef matches a relative module specifier in an import, re-export,
+// dynamic import, or require. An entry that references one of these is the
+// front of a multi-file package: the referenced sources must be staged too.
+var piLocalModuleRef = regexp.MustCompile(`(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*|\bimport\s+)["']\.[^"']*["']`)
+
+// entryReferencesLocalModules reports whether the entry source imports or
+// re-exports a relative local module. Published packages keep their sources in
+// subdirectories (src/, lib/) that a root-only sibling scan misses, so the
+// entry's own references are the reliable multi-file signal.
+func entryReferencesLocalModules(entry string) bool {
+	data, err := os.ReadFile(entry)
+	if err != nil {
+		return false
+	}
+	return piLocalModuleRef.Match(data)
 }
 
 // packageHasTsSibling reports whether dir holds a .ts source other than entry,

@@ -761,7 +761,7 @@ func synthesizePiAPIBridge(workDir, entry string) error {
 		source = rewritePiNodeImports(source, aliases)
 		source = rewritePiImports(source, aliases, types, values, sdkClasses)
 		source = piFixStubSpecifiers(source, rel)
-		source = splitPiInlineTypeImports(source)
+		source = splitPiInlineTypeImports(source, types, values)
 		source = rewritePiToolMethods(source)
 		source = piRewriteDestructuredArrow(source)
 		source = rewritePiPerformance(source)
@@ -919,7 +919,7 @@ func rewritePiImports(source string, aliases map[string]string, types, values, s
 		return strings.Replace(text, spec, piRelativeSpecifier(target), 1)
 
 	})
-	source = splitPiInlineTypeImports(source)
+	source = splitPiInlineTypeImports(source, types, values)
 	source = piValueImport.ReplaceAllStringFunc(source, func(text string) string {
 		match := piValueImport.FindStringSubmatch(text)
 		spec := strings.Trim(match[2], `"'`)
@@ -1053,7 +1053,7 @@ func rewritePiBufferCalls(source string) string {
 
 // splitPiInlineTypeImports turns `import { value, type T }` into two imports
 // before the main rewrite pass, which only matches pure value or type imports.
-func splitPiInlineTypeImports(source string) string {
+func splitPiInlineTypeImports(source string, types, values map[string]bool) string {
 	return piValueImport.ReplaceAllStringFunc(source, func(text string) string {
 		match := piValueImport.FindStringSubmatch(text)
 		if !strings.Contains(match[1], "type ") {
@@ -1069,6 +1069,11 @@ func splitPiInlineTypeImports(source string) string {
 			named = append(named, part)
 		}
 		spec := strings.Trim(match[2], `"'`)
+		// The rewritten `import type` lines are emitted after the plain type
+		// import pass has already run, so collect the type bindings here.
+		if len(typed) > 0 {
+			collectBindings(strings.Join(typed, ","), nil, types)
+		}
 		var out strings.Builder
 		if len(typed) > 0 {
 			fmt.Fprintf(&out, "import type { %s } from \"%s\";\n", strings.Join(typed, ", "), spec)
@@ -1539,9 +1544,11 @@ const piBufferStub = `export class Buffer {
 }
 `
 
-// piTUIValueStub declares factory shims under the rewritten import names.
-// ts2go cannot `new` a class declared in an imported module, so each factory
-// returns a locally declared class instance with the needed methods.
+// piTUIValueStub declares the pi-tui value surface. Box/Markdown/Spacer are
+// classes so extensions can `new` them (ts2go lowers `new` on imported
+// classes once the symbol table names the declaration kind). Text stays a
+// factory function because the builder renames its imports and upstream code
+// calls it without `new`.
 const piTUIValueStub = `class __pi_TextImpl {
   toString(): string { return ""; }
 }
@@ -1557,19 +1564,23 @@ class __pi_DynamicBorderImpl {
   invalidate(): void {}
 }
 export function __pi_DynamicBorder(format?: (s: string) => string): any { return new __pi_DynamicBorderImpl(format); }
-class __pi_BoxImpl {
+export class Box {
+  constructor(...args: any[]) {}
   addChild(child: any): void {}
+  removeChild(child: any): void {}
   toString(): string { return ""; }
+  render(width: number): string[] { return []; }
 }
-export function Box(...args: any[]): any { return new __pi_BoxImpl(); }
-class __pi_MarkdownImpl {
+export class Markdown {
+  constructor(...args: any[]) {}
   toString(): string { return ""; }
+  render(width: number): string[] { return []; }
 }
-export function Markdown(...args: any[]): any { return new __pi_MarkdownImpl(); }
-class __pi_SpacerImpl {
+export class Spacer {
+  constructor(...args: any[]) {}
   toString(): string { return ""; }
+  render(width: number): string[] { return []; }
 }
-export function Spacer(...args: any[]): any { return new __pi_SpacerImpl(); }
 `
 const piCodeAgentTextStub = `class __pi_TextImpl {
   toString(): string { return ""; }
