@@ -78,6 +78,7 @@ declare function __ts2goHost_setThinkingLevel(level: string): void;
 declare function __ts2goHost_getThinkingLevel(): string;
 declare function __ts2goHost_setLabel(entryID: string, label: string): void;
 declare function __ts2goHost_getFlag(name: string): string;
+declare function __ts2goHost_registerFlag(name: string, options: string): void;
 declare function __ts2goHost_getAllTools(): string;
 declare function __ts2goHost_getActiveTools(): string;
 declare function __ts2goHost_getCommands(): string;
@@ -239,7 +240,7 @@ class Pi {
   appendEntry(customType: string, data?: any): void { __ts2goHost_appendEntry(customType, JSON.stringify(data === undefined ? null : data)); }
   setActiveTools(tools: string[]): void { __ts2goHost_setActiveTools(JSON.stringify(tools)); }
   setModel(model: any): boolean { return __ts2goHost_setModel(JSON.stringify(model)); }
-  registerFlag(name: string, options: any): void { __ts2goHost_unsupported("registerFlag"); }
+  registerFlag(name: string, options: any): void { __ts2goHost_registerFlag(name, JSON.stringify(options === undefined ? {} : options)); }
   registerShortcut(key: any, options: any): void { __ts2goHost_unsupported("registerShortcut"); }
   registerMessageRenderer(type: string, renderer: any): void { __ts2goHost_unsupported("registerMessageRenderer"); }
   registerEntryRenderer(type: string, renderer: any): void { __ts2goHost_unsupported("registerEntryRenderer"); }

@@ -9,9 +9,11 @@
 package ts2goext
 
 import (
+	"context"
 	"encoding/json"
 
 	"github.com/DustinEwan/ts2go/runtime/tsgo"
+	"github.com/MichaelKinsy/PiG/extensions/sdk"
 )
 
 // Unsupported implements __ts2goHost_unsupported. Shim methods that have no
@@ -222,6 +224,27 @@ func GetFlag(name tsgo.Value) tsgo.Value {
 		return jsonResult(flag)
 	}
 	return strv("")
+}
+
+// RegisterFlag implements __ts2goHost_registerFlag. The shim serializes the
+// options object to JSON; Pi's flag options are {description, type,
+// default} with type "boolean" (default) or "string".
+func RegisterFlag(name, options tsgo.Value) tsgo.Value {
+	ext := stateOf(context.Background()).ext
+	if ext == nil {
+		return tsgo.Undefined
+	}
+	m := jsonMap(options)
+	opts := sdk.FlagOptions{
+		Description: strval(m["description"]),
+		Type:        sdk.FlagString,
+		Default:     m["default"],
+	}
+	if strval(m["type"]) == "boolean" {
+		opts.Type = sdk.FlagBoolean
+	}
+	ext.Flag(txt(name), opts)
+	return tsgo.Undefined
 }
 
 // GetAllTools implements __ts2goHost_getAllTools.
