@@ -111,7 +111,7 @@ export default function (pi: ExtensionAPI): void {
 		}
 	}
 	agentStub := readBridgeFile(t, dir, "__pi_coding_agent.ts")
-	for _, want := range []string{"export type ExtensionAPI = any;", "export type SlashCommandInfo = any;", "__ts2goHost_homedir", "export function truncateHead", "export function createBashTool", "export function __pi_Text"} {
+	for _, want := range []string{"export interface ExtensionAPI", "export type SlashCommandInfo = any;", "__ts2goHost_homedir", "export function truncateHead", "export function createBashTool", "export function __pi_Text"} {
 		if !strings.Contains(agentStub, want) {
 			t.Errorf("ambient coding-agent stub missing %q", want)
 		}
