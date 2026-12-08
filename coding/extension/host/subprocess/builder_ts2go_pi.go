@@ -19,6 +19,12 @@ declare function __ts2goHost_registerCommand(name: string, description: string):
 declare function __ts2goHost_registerCommandHandler(name: string, handler: () => void): void;
 declare function __ts2goHost_registerToolJSON(name: string, description: string, schema: string): void;
 declare function __ts2goHost_registerToolHandler(name: string, handler: () => void): void;
+declare function __ts2goHost_registerMessageRenderer(type: string, handler: () => void): void;
+declare function __ts2goHost_registerEntryRenderer(type: string, handler: () => void): void;
+declare function __ts2goHost_renderArgs(): string;
+declare function __ts2goHost_renderOptions(): string;
+declare function __ts2goHost_renderWidth(): number;
+declare function __ts2goHost_setRenderResult(result: string): void;
 declare function __ts2goHost_toolArgs(): string;
 declare function __ts2goHost_setToolResult(result: string): void;
 declare function __ts2goHost_onEvent(name: string): void;
@@ -242,10 +248,47 @@ class Pi {
   setModel(model: any): boolean { return __ts2goHost_setModel(JSON.stringify(model)); }
   registerFlag(name: string, options: any): void { __ts2goHost_registerFlag(name, JSON.stringify(options === undefined ? {} : options)); }
   registerShortcut(key: any, options: any): void { __ts2goHost_unsupported("registerShortcut"); }
-  registerMessageRenderer(type: string, renderer: any): void { __ts2goHost_unsupported("registerMessageRenderer"); }
-  registerEntryRenderer(type: string, renderer: any): void { __ts2goHost_unsupported("registerEntryRenderer"); }
+  registerMessageRenderer<T = any>(type: string, renderer: (message: T, options: { expanded: boolean; outputPad: boolean }, theme: any, width?: number) => string[] | undefined): void {
+    __ts2goHost_registerMessageRenderer(type, () => {
+      const message = JSON.parse(__ts2goHost_renderArgs());
+      const options = JSON.parse(__ts2goHost_renderOptions());
+      const lines = renderer(message, options, __pi_unservedTheme(), __ts2goHost_renderWidth());
+      __ts2goHost_setRenderResult(lines === undefined ? "[]" : JSON.stringify(lines));
+    });
+  }
+  registerEntryRenderer<T = any>(type: string, renderer: (entry: T, options: { expanded: boolean }, theme: any, width?: number) => string[] | undefined): void {
+    __ts2goHost_registerEntryRenderer(type, () => {
+      const entry = JSON.parse(__ts2goHost_renderArgs());
+      const options = JSON.parse(__ts2goHost_renderOptions());
+      const lines = renderer(entry, options, __pi_unservedTheme(), __ts2goHost_renderWidth());
+      __ts2goHost_setRenderResult(lines === undefined ? "[]" : JSON.stringify(lines));
+    });
+  }
 }
-function __pi_register(extension: (pi: Pi) => void): void { extension(new Pi()); }
+function __pi_register(extension: (pi: any) => void): void { extension(new Pi()); }
+
+// __pi_unservedTheme is the theme proxy handed to message/entry renderers.
+// The theme object belongs to the drawing process and is not served across
+// the subprocess boundary; every style member fails with a named error so a
+// styled renderer is loud instead of silently unstyled.
+function __pi_themeUnsupported(member: string): string {
+  __ts2goHost_unsupported("theme." + member);
+  return "";
+}
+function __pi_unservedTheme(): any {
+  return {
+    fg: (_color: string, _text: string): string => __pi_themeUnsupported("fg"),
+    bg: (_color: string, _text: string): string => __pi_themeUnsupported("bg"),
+    bold: (_text: string): string => __pi_themeUnsupported("bold"),
+    italic: (_text: string): string => __pi_themeUnsupported("italic"),
+    underline: (_text: string): string => __pi_themeUnsupported("underline"),
+    inverse: (_text: string): string => __pi_themeUnsupported("inverse"),
+    strikethrough: (_text: string): string => __pi_themeUnsupported("strikethrough"),
+    style: (_text: string, _options: any): string => __pi_themeUnsupported("style"),
+    getFgAnsi: (_color: string): string => __pi_themeUnsupported("getFgAnsi"),
+    getBgAnsi: (_color: string): string => __pi_themeUnsupported("getBgAnsi"),
+  };
+}
 `
 
 const piAPIWrapper = `
@@ -1384,10 +1427,28 @@ func piWriteValueStubs(body *strings.Builder, values map[string]bool) {
 	}
 }
 
+// piExtensionAPIInterface types the `pi` parameter structurally instead of
+// as `any`: TypeScript rejects type arguments on calls to untyped (any)
+// functions (TS2347), so extensions that call generic Pi methods
+// (registerEntryRenderer<T>, appendEntry<T>) need a real signature. The index
+// signature keeps every other member permissive; runtime coverage is still
+// enforced fail-closed by the Pi class stub.
+const piExtensionAPIInterface = `export interface ExtensionAPI {
+  registerEntryRenderer<T = any>(type: string, renderer: (entry: any, options: { expanded: boolean }, theme: any, width?: number) => any): void;
+  registerMessageRenderer<T = any>(type: string, renderer: (message: any, options: { expanded: boolean; outputPad: boolean }, theme: any, width?: number) => any): void;
+  appendEntry<T = any>(customType: string, data: T): boolean;
+  [member: string]: any;
+}
+`
+
 func piAmbientModule(spec string, types, values map[string]bool) string {
 	var body strings.Builder
 	body.WriteString("// Synthesized ambient stub; pi sources are never modified.\n")
 	for name := range types {
+		if name == "ExtensionAPI" {
+			body.WriteString(piExtensionAPIInterface)
+			continue
+		}
 		if piGenericType(name) {
 			fmt.Fprintf(&body, "export type %s<T = any, R = any, S = any> = any;\n", name)
 		} else {
@@ -1395,9 +1456,14 @@ func piAmbientModule(spec string, types, values map[string]bool) string {
 		}
 	}
 	for _, name := range []string{"ExtensionAPI", "ExtensionContext", "ExtensionCommandContext", "SlashCommandInfo", "Model", "Component", "Theme", "ToolInfo"} {
-		if !types[name] {
-			fmt.Fprintf(&body, "export type %s = any;\n", name)
+		if types[name] {
+			continue
 		}
+		if name == "ExtensionAPI" {
+			body.WriteString(piExtensionAPIInterface)
+			continue
+		}
+		fmt.Fprintf(&body, "export type %s = any;\n", name)
 	}
 	for _, name := range []string{"CustomEditor", "Text", "Container", "DynamicBorder"} {
 		if types[name] || values[name] {

@@ -20,6 +20,16 @@ func callbackStore(s *state, kind string) map[string]tsgo.Value {
 			s.eventCalls = make(map[string]tsgo.Value)
 		}
 		return s.eventCalls
+	case "messageRenderer":
+		if s.messageCalls == nil {
+			s.messageCalls = make(map[string]tsgo.Value)
+		}
+		return s.messageCalls
+	case "entryRenderer":
+		if s.entryCalls == nil {
+			s.entryCalls = make(map[string]tsgo.Value)
+		}
+		return s.entryCalls
 	default:
 		if s.toolCalls == nil {
 			s.toolCalls = make(map[string]tsgo.Value)

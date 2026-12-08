@@ -29,21 +29,27 @@ import (
 const TS2GO_HOST_ABI_VERSION uint64 = 2142995123319513864
 
 type state struct {
-	mu           sync.Mutex
-	ext          *sdk.Extension
-	commandArgs  string
-	commandName  string
-	eventName    string
-	toolName     string
-	toolArgs     string
-	toolResult   string
-	prompt       string
-	agentStart   time.Time
-	usage        map[string]any
-	events       map[string]bool
-	commandCalls map[string]tsgo.Value
-	eventCalls   map[string]tsgo.Value
-	toolCalls    map[string]tsgo.Value
+	mu               sync.Mutex
+	ext              *sdk.Extension
+	commandArgs      string
+	commandName      string
+	eventName        string
+	toolName         string
+	toolArgs         string
+	toolResult       string
+	prompt           string
+	agentStart       time.Time
+	usage            map[string]any
+	events           map[string]bool
+	commandCalls     map[string]tsgo.Value
+	eventCalls       map[string]tsgo.Value
+	toolCalls        map[string]tsgo.Value
+	messageCalls     map[string]tsgo.Value
+	entryCalls       map[string]tsgo.Value
+	renderArgs       string
+	renderOptions    string
+	renderWidth      int
+	renderResult     string
 }
 
 var current sync.Map // context.Context -> *state
