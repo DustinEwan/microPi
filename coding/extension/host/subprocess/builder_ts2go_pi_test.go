@@ -354,6 +354,39 @@ export default function (pi: any): void {
 	}
 }
 
+func TestTs2goBridgeChildProcessBuiltinImportUseHostShim(t *testing.T) {
+	dir := t.TempDir()
+	entry := "index.ts"
+	source := `import { execSync, execFileSync, spawnSync } from "node:child_process";
+export default function (pi: any): void {
+  pi.registerCommand("cp", { description: "cp", handler: () => {
+    execSync("echo hi"); execFileSync("echo", ["hi"]); spawnSync("echo", ["hi"]);
+  } });
+}
+`
+	writeBridgeSource(t, dir, entry, source)
+	if err := synthesizePiAPIBridge(dir, entry); err != nil {
+		t.Fatalf("synthesizePiAPIBridge: %v", err)
+	}
+	staged := readBridgeFile(t, dir, entry)
+	if strings.Contains(staged, `from "node:child_process"`) {
+		t.Errorf("staged source still imports node:child_process")
+	}
+	cfg := readBridgeConfig(t, dir)
+	aliases, ok := cfg["moduleAliases"].(map[string]any)
+	if !ok {
+		t.Fatalf("moduleAliases missing: %v", cfg)
+	}
+	if aliases["node:child_process"] != "__pi_node_child_process.ts" {
+		t.Errorf("moduleAliases[node:child_process] = %v, want __pi_node_child_process.ts", aliases["node:child_process"])
+	}
+	for _, name := range []string{"__ts2goHost_execSync", "__ts2goHost_execFileSync", "__ts2goHost_spawnSync"} {
+		if !strings.Contains(readBridgeFile(t, dir, "__pi_node_child_process.ts"), name) {
+			t.Errorf("child_process stub does not use %s", name)
+		}
+	}
+}
+
 func TestTs2goBridgePerformanceNowAlias(t *testing.T) {
 	dir := t.TempDir()
 	entry := "index.ts"

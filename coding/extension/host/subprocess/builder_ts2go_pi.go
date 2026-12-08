@@ -355,6 +355,7 @@ var (
 	piUICustomGeneric     = regexp.MustCompile(`(\.ui\.custom)[ \t]*<[^<>]*>[ \t]*\(`)
 	piNewError            = regexp.MustCompile(`\bnew[ \t]+Error[ \t]*\(`)
 	piNodeModules         = map[string]string{
+		"node:child_process": "__pi_node_child_process.ts",
 		"node:fs":          "__pi_node_fs.ts",
 		"node:fs/promises": "__pi_node_fs_promises.ts",
 		"node:os":          "__pi_node_os.ts",
@@ -366,6 +367,7 @@ var (
 		"node:util":        "__pi_node_util.ts",
 	}
 	piNodeMembers = map[string][]string{
+		"node:child_process": {"execSync", "execFileSync", "spawnSync"},
 		"node:fs":          {"existsSync", "readFileSync", "writeFileSync", "appendFileSync", "mkdirSync", "readdirSync", "rmSync", "unlinkSync", "copyFileSync", "accessSync"},
 		"node:fs/promises": {"readFile", "writeFile"},
 		"node:os":          {"homedir", "hostname", "tmpdir", "platform", "arch", "release", "type", "uptime", "loadavg", "totalmem", "freemem", "cpus", "endianness", "userInfo", "EOL"},
@@ -1614,12 +1616,19 @@ export const __pi_schema = new __pi_SchemaImpl();
 `
 
 var piNodeStubs = map[string]string{
+	"node:child_process": `declare function __ts2goHost_execSync(command: string, opts: any): string;
+declare function __ts2goHost_execFileSync(file: string, args: string, opts: any): string;
+declare function __ts2goHost_spawnSync(file: string, args: string, opts: any): any;
+export function execSync(command: string, opts?: any): string { return __ts2goHost_execSync(command, opts); }
+export function execFileSync(file: string, args?: string[], opts?: any): string { return __ts2goHost_execFileSync(file, JSON.stringify(args || []), opts); }
+export function spawnSync(file: string, args?: string[], opts?: any): any { return __ts2goHost_spawnSync(file, JSON.stringify(args || []), opts); }
+`,
 	"node:fs": `declare function __ts2goHost_fileExists(path: string): boolean;
 declare function __ts2goHost_readFile(path: string): string;
 declare function __ts2goHost_writeFile(path: string, content: string): void;
 declare function __ts2goHost_appendFileSync(path: string, content: string): void;
 declare function __ts2goHost_mkdirSync(path: string, opts: any): void;
-declare function __ts2goHost_readdirSync(path: string): string[];
+declare function __ts2goHost_readdirSync(path: string): string;
 declare function __ts2goHost_rmSync(path: string, opts: any): void;
 declare function __ts2goHost_unlinkSync(path: string): void;
 declare function __ts2goHost_copyFileSync(src: string, dest: string): void;
@@ -1629,7 +1638,7 @@ export function readFileSync(path: string, encoding?: string): string { return _
 export function writeFileSync(path: string, content: string): void { __ts2goHost_writeFile(path, content); }
 export function appendFileSync(path: string, content: string): void { __ts2goHost_appendFileSync(path, content); }
 export function mkdirSync(path: string, opts?: any): void { __ts2goHost_mkdirSync(path, opts); }
-export function readdirSync(path: string, opts?: any): string[] { return __ts2goHost_readdirSync(path); }
+export function readdirSync(path: string, opts?: any): string[] { return JSON.parse(__ts2goHost_readdirSync(path)); }
 export function rmSync(path: string, opts?: any): void { __ts2goHost_rmSync(path, opts); }
 export function unlinkSync(path: string): void { __ts2goHost_unlinkSync(path); }
 export function copyFileSync(src: string, dest: string): void { __ts2goHost_copyFileSync(src, dest); }

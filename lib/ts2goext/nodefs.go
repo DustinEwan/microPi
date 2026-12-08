@@ -5,6 +5,7 @@
 package ts2goext
 
 import (
+	"encoding/json"
 	"os"
 
 	"github.com/DustinEwan/ts2go/runtime/tsgo"
@@ -47,13 +48,17 @@ func MkdirSync(path, opts tsgo.Value) tsgo.Value {
 func ReaddirSync(path tsgo.Value) tsgo.Value {
 	entries, err := os.ReadDir(txt(path))
 	if err != nil {
-		return tsgo.NewArray()
+		return strv("[]")
 	}
-	vals := make([]tsgo.Value, 0, len(entries))
+	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		vals = append(vals, strv(entry.Name()))
+		names = append(names, entry.Name())
 	}
-	return tsgo.NewArray(vals...)
+	out, err := json.Marshal(names)
+	if err != nil {
+		return strv("[]")
+	}
+	return strv(string(out))
 }
 
 // RmSync implements __ts2goHost_rmSync.
