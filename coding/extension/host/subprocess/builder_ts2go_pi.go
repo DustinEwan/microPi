@@ -1491,6 +1491,19 @@ class __pi_DynamicBorderImpl {
   invalidate(): void {}
 }
 export function __pi_DynamicBorder(format?: (s: string) => string): any { return new __pi_DynamicBorderImpl(format); }
+class __pi_BoxImpl {
+  addChild(child: any): void {}
+  toString(): string { return ""; }
+}
+export function Box(...args: any[]): any { return new __pi_BoxImpl(); }
+class __pi_MarkdownImpl {
+  toString(): string { return ""; }
+}
+export function Markdown(...args: any[]): any { return new __pi_MarkdownImpl(); }
+class __pi_SpacerImpl {
+  toString(): string { return ""; }
+}
+export function Spacer(...args: any[]): any { return new __pi_SpacerImpl(); }
 `
 const piCodeAgentTextStub = `class __pi_TextImpl {
   toString(): string { return ""; }
