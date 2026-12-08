@@ -1336,6 +1336,7 @@ const piCreateAssistantMessageEventStreamStub = `export function createAssistant
 // coverage plugs into the same loop.
 var piValueStubs = map[string]string{
 	"getAgentDir":                       piGetAgentDirStub,
+	"defineTool":                        piDefineToolStub,
 	"fetch":                             piFetchStub,
 	"fetchText":                         piFetchStub,
 	"readFile":                          piReadFileStub,
@@ -1437,6 +1438,13 @@ func piAmbientModule(spec string, types, values map[string]bool) string {
 
 const piGetAgentDirStub = `declare function __ts2goHost_homedir(): string;
 export function getAgentDir(): string { return __ts2goHost_homedir(); }
+`
+
+// piDefineToolStub mirrors Pi's defineTool: an identity function that only
+// brands the tool definition. Without it, extensions importing defineTool
+// (the canonical tool example shape) call an undefined binding at module
+// init and crash the generated binary.
+const piDefineToolStub = `export function defineTool(tool: any): any { return tool; }
 `
 const piFetchStub = `declare function __ts2goHost_fetchText(url: string): string;
 export function fetch(url: string): string { return __ts2goHost_fetchText(url); }
