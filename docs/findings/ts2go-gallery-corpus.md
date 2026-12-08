@@ -1,0 +1,111 @@
+# ts2go gallery corpus — load-status & gap analysis
+
+> Corpus: 50 real packages pulled from the pi.dev/packages gallery
+> (`test/parity/corpus/gallery/manifest.json`), driven by
+> `test/parity/cmd/pigallery` (install → stage → ts2go build → load → wire probes).
+> Runner: `pigallery -upi-bin <bin> -timeout 300s -out <dir>`.
+>
+> **Run:** `/tmp/gallery-run5` against `/tmp/upi-new` (pre-`process`-fix binary),
+> 2026-12-07. Results are a *pre-fix* snapshot; see "process fix" below for what
+> has since landed.
+
+## Headline
+
+| | count |
+|---|---|
+| total | 50 |
+| **valid + registered** | **7** |
+| failed | 43 |
+| timeout | 1 |
+
+The 7 that load are all simple, dependency-free extensions:
+`pi-simplify` plus the six `.upstream` examples (hello, custom-header,
+dynamic-tools, hidden-thinking-label, bookmark, entry-renderer).
+
+**Every real npm package fails.** The dominant blocker is *module resolution*,
+not compiler syntax.
+
+## Failure taxonomy (TSG code → # of the 43 failed packages carrying it)
+
+A package usually carries several codes at once; the first (blocking) diagnostic
+is listed per package in the raw report.
+
+| code | # pkgs | meaning |
+|---|---|---|
+| TSG0001 | 32 | TypeScript diagnostic — "Cannot find module …", shim arity, "',' expected" |
+| TSG3002 | 30 | member/method unsupported on a runtime value |
+| TSG2001 | 28 | unsupported syntax — `new Map/Set/Promise`, `new Class()` |
+| TSG3001 | 25 | unsupported global — **`process` (now fixed)**, others |
+| TSG1001 | 24 | destructuring / `import *` / object spread |
+| TSG1004 | 22 | import specifier not a local/alias module; dynamic `import()` |
+| TSG1002 | 22 | `instanceof` |
+| TSG4001 | 3  | async generators |
+
+## Missing modules (how many failed packages want each)
+
+### `node:` builtins (need Go shims — goal step 4)
+| module | # pkgs |
+|---|---|
+| `node:crypto` | 52 |
+| `node:child_process` | 46 |
+| `node:net` | 16 |
+| `node:module` | 8 |
+| `node:test` | 8 |
+| `node:assert/strict` | 8 |
+| `node:sqlite` | 6 |
+| `node:http` | 5 |
+| unprefixed `fs` / `path` / `crypto` | 7 / 7 / 5 |
+
+### npm packages (need the Go npm client — goal step 8)
+`@modelcontextprotocol/client` (49), `@modelcontextprotocol/sdk/*` (9+6+5),
+`undici` (6), `linkedom` (6), `p-limit` (4), `langsmith`, `@earendil-works/pi-tui`
+members, etc.
+
+### Relative modules (staging gap)
+`./usage.ts`, `./types.ts`, `./config.ts`, `./picker.ts`, `./prompt.ts`,
+`./commands/view.ts`, `./chunks/*.ts`, `#shared/site`, … — multi-file packages
+whose sibling modules are not all staged/resolvable.
+
+## Unsupported members/methods (TSG3002)
+
+High-frequency families:
+- **typebox / `__pi_schema`**: `get`, `set`, `optional`, `Optional`, `init`,
+  `keys`, `check`, `extend`, `freeze`, `defineProperty`, `text`, `any`, `json`.
+- **DOM-ish**: `removeEventListener`, `addEventListener`, `requestRender`,
+  `waitForIdle`.
+- **Number statics**: `Number.isNaN` (and the rest of the `Number` statics).
+
+## Compiler syntax gaps (ts2go work — goal step 6)
+
+- `new Map()` / `new Set()` / `new Promise()` / `new SomeClass()` (TSG2001) —
+  runtime needs Map/Set; `new` is only allowed for class declarations today.
+- destructuring declarations, object spread, `import * as ns` (TSG1001/TSG1004).
+- `instanceof` (TSG1002) — needs a hidden class tag on constructors.
+- dynamic `import()` (TSG1004).
+
+## What has landed since this run
+
+- **`process` global** (ts2go `67085f2`, microPi `246a24efc`): validate allow-list
+  (`env/platform/cwd/exit/argv/pid/version`), emitter → `tsgo.Process`, runtime
+  `runtime/tsgo/process.go`, embedded in the regenerated toolchain/module zips.
+  This removes the TSG3001 `process` blocker (25 pkgs) and the `process.*`
+  TSG3002 member errors. Packages that *only* used `process` are the nearest-term
+  wins; most still have other errors above.
+- **node:fs shim expanded** (microPi `2fa879fac`): `appendFileSync`, `mkdirSync`,
+  `readdirSync`, `rmSync`, `unlinkSync`, `copyFileSync`, `accessSync` + Go bridges
+  in `lib/ts2goext/nodefs.go`.
+
+## Recommended order of attack
+
+1. **Relative-module staging** (cheapest, unblocks many multi-file packages):
+   stage the entry's whole directory and resolve sibling imports.
+2. **`node:child_process` + `node:crypto` shims** (46 + 52 pkgs): the two biggest
+   builtin gaps. `child_process` (execSync/spawnSync) is tractable; `crypto` is
+   larger (hashing, random, hmac).
+3. **typebox/`__pi_schema` runtime** (highest TSG3002 count): implement the schema
+   builder methods in `lib/ts2goext`.
+4. **`new Map/Set/Promise`** runtime + `instanceof` class tag.
+5. **Go npm client** behind the installresolver seam for the npm-package imports.
+
+Each step should be validated by re-running `pigallery` against a fresh binary and
+re-bucketing `/tmp/gallery-runN/report.json`.
