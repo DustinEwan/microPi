@@ -18,7 +18,7 @@ func TestNewHostUsesEnvironmentHomeForConfigRoot(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	host := NewHost(t.TempDir())
-	want := filepath.Join(home, ".pig")
+	want := filepath.Join(home, ".micropi")
 	if host.builder.configRoot != want {
 		t.Fatalf("builder config root = %q, want %q", host.builder.configRoot, want)
 	}
@@ -33,7 +33,7 @@ func TestNewHostUsesXDGConfigRoot(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", xdg)
 
 	host := NewHost(t.TempDir())
-	want := filepath.Join(xdg, "pig")
+	want := filepath.Join(xdg, "micropi")
 	if host.builder.configRoot != want {
 		t.Fatalf("builder config root = %q, want %q", host.builder.configRoot, want)
 	}

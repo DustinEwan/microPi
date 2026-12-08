@@ -298,7 +298,7 @@ func TestRegisterPublishesTheNodeCellOnlyUnderThePigHome(t *testing.T) {
 		"XDG_CONFIG_HOME": func(t *testing.T, sandbox string) string {
 			t.Setenv("PIG_HOME", "")
 			t.Setenv("XDG_CONFIG_HOME", filepath.Join(sandbox, "xdg"))
-			return filepath.Join(sandbox, "xdg", "pig")
+			return filepath.Join(sandbox, "xdg", "micropi")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
