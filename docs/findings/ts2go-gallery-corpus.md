@@ -96,6 +96,14 @@ High-frequency families:
   `toString(encoding)` because ts2go forbids `.toString` on string receivers.
   Covers the dominant corpus crypto surface (~855 of uses). Cipher/key/X509
   members remain unshimmed.
+- **Unprefixed builtin aliases** (microPi `e6ffd279e`): `fs`/`path`/`crypto`
+  written without the `node:` prefix resolve to the same synthesized shims.
+- **TypeBox schema methods** (microPi `02d81eaa6`): the common `Type.Object /
+  String / Optional / Number / Array / Union / Record / Literal / Enum / ...`
+  builder methods are added to the ambient `__pi_Schema` and the pi-ai
+  `__pi_SchemaImpl`, clearing the TSG3002 typebox family for command/tool
+  parameter schemas. Value-level helpers (`Value.Get`/`Value.Check`) and the
+  rarer constructors remain unshimmed.
 - **`process` global** (ts2go `67085f2`, microPi `246a24efc`): validate allow-list
   (`env/platform/cwd/exit/argv/pid/version`), emitter → `tsgo.Process`, runtime
   `runtime/tsgo/process.go`, embedded in the regenerated toolchain/module zips.
