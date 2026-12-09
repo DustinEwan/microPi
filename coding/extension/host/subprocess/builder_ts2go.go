@@ -477,15 +477,20 @@ func ts2goStageRoot(entry string) string {
 		return filepath.Dir(mapped)
 	}
 	if isSingleFileEntry(entry) {
-		// A .ts entry sitting at its own package root that has sibling .ts
-		// sources is the entry of a multi-file package: staging only the file
-		// drops the siblings and ts2go fails to resolve "./config.ts" etc. Stage
-		// the package root so the whole source tree compiles. A nested entry (the
-		// bundled single-file examples) or a lone entry stages as its own file.
-		// Sources may also live in subdirectories (src/, lib/), which the root
-		// sibling scan misses; an entry that references a local relative module is
-		// equally a multi-file package and stages its whole root.
-		if filepath.Dir(entry) == root && (packageHasTsSibling(root, entry) || entryReferencesLocalModules(entry)) {
+		// An entry that references a local relative module is the front of a
+		// multi-file package: the referenced sources must be staged too, or ts2go
+		// fails to resolve "./scanner.ts" etc. This holds whether the entry sits at
+		// its own package root or is nested in a subdirectory such as extensions/
+		// (pi.extensions entries are commonly nested, and a root-only sibling scan
+		// misses them), so a local reference alone stages the whole package root.
+		if entryReferencesLocalModules(entry) {
+			return root
+		}
+		// A .ts entry sitting at its own package root that has sibling .ts sources
+		// is the entry of a multi-file package: staging only the file drops the
+		// siblings. A nested entry (the bundled single-file examples) or a lone
+		// entry stages as its own file.
+		if filepath.Dir(entry) == root && packageHasTsSibling(root, entry) {
 			return root
 		}
 		return entry

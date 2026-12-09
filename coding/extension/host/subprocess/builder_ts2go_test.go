@@ -238,6 +238,38 @@ func TestTs2goStageRootScopesSingleFileJSExtensions(t *testing.T) {
 	}
 }
 
+func TestTs2goStageRootStagesNestedEntryWithLocalImports(t *testing.T) {
+	// pi.extensions entries are commonly nested (extensions/index.ts) and import
+	// sibling sources by relative path. Staging only the entry drops them and
+	// ts2go fails to resolve "./scanner.ts", so a local reference must stage the
+	// whole package root regardless of how deeply the entry is nested.
+	dir := t.TempDir()
+	extDir := filepath.Join(dir, "extensions")
+	if err := os.MkdirAll(extDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"pkg","pi":{"extensions":["./extensions/index.ts"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(extDir, "index.ts")
+	if err := os.WriteFile(entry, []byte("import { scan } from \"./scanner.ts\";\nexport default function() { return scan(); }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(extDir, "scanner.ts"), []byte("export function scan(): string { return \"ok\"; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ts2goStageRoot(entry); got != dir {
+		t.Fatalf("ts2goStageRoot(nested local-import entry) = %q, want package root %q", got, dir)
+	}
+	workDir := t.TempDir()
+	if err := stageTs2goSource(ts2goStageRoot(entry), workDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(workDir, "extensions", "scanner.ts")); err != nil {
+		t.Fatalf("referenced sibling not staged: %v", err)
+	}
+}
+
 func TestTs2goDirectoryEntryWithMissingDeclaredEntryFailsStably(t *testing.T) {
 	// A dummy ts2go on PATH keeps buildTs2go from extracting the embedded
 	// toolchain; the failure happens at entry resolution, before the
