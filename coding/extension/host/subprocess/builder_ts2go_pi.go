@@ -399,7 +399,7 @@ var (
 	piNodeMembers = map[string][]string{
 		"node:child_process": {"execSync", "execFileSync", "spawnSync"},
 		"node:crypto":        {"createHash", "createHmac", "randomUUID", "randomBytes", "randomInt", "timingSafeEqual"},
-		"node:fs":            {"existsSync", "readFileSync", "writeFileSync", "appendFileSync", "mkdirSync", "readdirSync", "rmSync", "unlinkSync", "copyFileSync", "accessSync", "realpathSync", "chmodSync", "renameSync", "mkdtempSync", "closeSync"},
+		"node:fs":            {"existsSync", "readFileSync", "writeFileSync", "appendFileSync", "mkdirSync", "readdirSync", "rmSync", "unlinkSync", "copyFileSync", "accessSync", "realpathSync", "chmodSync", "renameSync", "mkdtempSync", "closeSync", "statSync"},
 		"node:fs/promises":   {"readFile", "writeFile", "readdir", "rename", "mkdir", "rm", "unlink", "chmod", "appendFile", "mkdtemp", "stat", "lstat"},
 		"node:os":            {"homedir", "hostname", "tmpdir", "platform", "arch", "release", "type", "uptime", "loadavg", "totalmem", "freemem", "cpus", "endianness", "userInfo", "EOL"},
 		"node:path":          {"basename", "join", "resolve", "isAbsolute", "dirname", "extname", "normalize", "relative", "sep", "delimiter", "parse"},
@@ -427,9 +427,15 @@ func piIsAmbientSpecifier(spec string) bool {
 	if _, ok := piAmbientPackages[piCanonicalSpecifier(spec)]; ok {
 		return true
 	}
-	spec = strings.TrimPrefix(spec, "./")
+	// rewritePiImports rewrites the specifier to a relative stub path, and
+	// piFixStubSpecifiers prefixes it with ../.. per source depth. Match the
+	// stub basename so nested sources resolve too.
+	base := spec
+	if idx := strings.LastIndex(base, "/"); idx >= 0 {
+		base = base[idx+1:]
+	}
 	for _, target := range piAmbientPackages {
-		if spec == target {
+		if base == target {
 			return true
 		}
 	}
@@ -1370,7 +1376,7 @@ func piGeneratedStubFiles(aliases map[string]string) []string {
 // arguments. All other ambient aliases remain plain `any` declarations.
 func piGenericType(name string) bool {
 	switch name {
-	case "ToolDefinition", "AgentTool", "ExtensionToolDefinition", "ToolDef", "RegisteredTool":
+	case "ToolDefinition", "AgentTool", "ExtensionToolDefinition", "ToolDef", "RegisteredTool", "Model":
 		return true
 	}
 	return false
@@ -1659,6 +1665,13 @@ export function truncateToWidth(text: string, maxWidth: number, ellipsis: string
   return __ts2goHost_truncateToWidth(text, maxWidth, ellipsis, pad);
 }
 export function stripTerminalSequences(text: string): string { return __ts2goHost_stripTerminalSequences(text); }
+export function matchesKey(data: string, key: string): boolean {
+  if (key === "enter" || key === "return") return data === "\r" || data === "\n";
+  if (key === "escape" || key === "esc") return data === "\x1b";
+  if (key === "tab") return data === "\t";
+  if (key === "backspace") return data === "\x7f" || data === "\b";
+  return false;
+}
 ` + piTUIValueStub
 
 const piTypeStub = `class __pi_SchemaImpl {
@@ -1769,6 +1782,17 @@ export function renameSync(oldPath: string, newPath: string): void { __ts2goHost
 export function mkdtempSync(prefix: string): string { return __ts2goHost_mkdtempSync(prefix); }
 declare function __ts2goHost_closeSync(fd: number): void;
 export function closeSync(fd: number): void { __ts2goHost_closeSync(fd); }
+declare function __ts2goHost_statSync(path: string): any;
+class __pi_Stats {
+  isFile(): boolean { return false; }
+  isDirectory(): boolean { return false; }
+  isBlockDevice(): boolean { return false; }
+  isCharacterDevice(): boolean { return false; }
+  isSymbolicLink(): boolean { return false; }
+  isFIFO(): boolean { return false; }
+  isSocket(): boolean { return false; }
+}
+export function statSync(path: string): any { return __ts2goHost_statSync(path); }
 `,
 	"node:fs/promises": `declare function __ts2goHost_readFile(path: string): string;
 declare function __ts2goHost_writeFile(path: string, content: string): void;

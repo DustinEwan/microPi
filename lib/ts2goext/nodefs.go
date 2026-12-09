@@ -144,6 +144,17 @@ func Stat(path tsgo.Value) tsgo.Value {
 	return nodeStatsValue(info)
 }
 
+// StatSync implements __ts2goHost_statSync (fs.statSync): stat a path and
+// return a node-compatible Stats object. Sync callers (extensions walking
+// directories) read st.isDirectory()/st.size/st.mtimeMs off the result.
+func StatSync(path tsgo.Value) tsgo.Value {
+	info, err := os.Stat(txt(path))
+	if err != nil {
+		return tsgo.Undefined
+	}
+	return nodeStatsValue(info)
+}
+
 // Lstat implements __ts2goHost_lstat (fs/promises.lstat): like Stat but does
 // not follow symlinks.
 func Lstat(path tsgo.Value) tsgo.Value {

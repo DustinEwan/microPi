@@ -121,7 +121,7 @@ export default function (pi: ExtensionAPI): void {
 		t.Errorf("ambient tui stub missing Component type: %s", tuiStub)
 	}
 	aiStub := readBridgeFile(t, dir, "__pi_ai.ts")
-	if !strings.Contains(aiStub, "export type Model = any;") {
+	if !strings.Contains(aiStub, "export type Model<T = any, R = any, S = any> = any;") {
 		t.Errorf("ambient ai stub missing Model type: %s", aiStub)
 	}
 	decls, ok := cfg["hostDeclarations"].(map[string]any)
