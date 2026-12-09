@@ -12,14 +12,66 @@ import (
 type jsonState struct {
 	objects map[*Object]bool
 	arrays  map[*Array]bool
+	// space is the indentation unit for pretty-printing (JSON.stringify's third
+	// argument). Empty means compact output. replacerKeys is the set of allowed
+	// keys for an array replacer; nil means no key filter.
+	space         string
+	replacerKeys  map[string]bool
 }
 
-// JSONStringify implements JSON.stringify without a replacer or space
-// argument. Undefined properties are omitted, array holes and unsupported
+// jsonSpaceUnit normalizes JSON.stringify's space argument into an indentation
+// unit. Numbers are clamped to [0,10] as integers; strings are truncated to the
+// first ten characters; anything else (including null/undefined) yields "".
+func jsonSpaceUnit(v Value) string {
+	switch v.kind {
+	case KindNumber:
+		n := v.num
+		if math.IsNaN(n) || math.IsInf(n, 0) || n <= 0 {
+			return ""
+		}
+		if n > 10 {
+			n = 10
+		}
+		return strings.Repeat(" ", int(n))
+	case KindString:
+		s := v.GoString()
+		if len(s) > 10 {
+			s = s[:10]
+		}
+		return s
+	}
+	return ""
+}
+
+// jsonReplacerKeys builds the allowed-key set for an array replacer. A non-array
+// replacer (function or null/undefined) yields nil, meaning no key filter.
+func jsonReplacerKeys(replacer Value) map[string]bool {
+	if replacer.kind != KindArray || replacer.array == nil {
+		return nil
+	}
+	keys := make(map[string]bool)
+	for i := 0; i < replacer.array.length; i++ {
+		switch item := replacer.array.Get(i); item.kind {
+		case KindString:
+			keys[item.GoString()] = true
+		case KindNumber:
+			keys[strconv.Itoa(int(item.num))] = true
+		}
+	}
+	return keys
+}
+
+// JSONStringify implements JSON.stringify with optional replacer and space
+// arguments. Undefined properties are omitted, array holes and unsupported
 // values become null, and object keys keep JavaScript enumeration order.
-func JSONStringify(v Value) Value {
+func JSONStringify(args ...Value) Value {
+	v := Arg(args, 0)
+	state := &jsonState{
+		space:        jsonSpaceUnit(Arg(args, 2)),
+		replacerKeys: jsonReplacerKeys(Arg(args, 1)),
+	}
 	var b strings.Builder
-	if !stringifyValue(v, "", &b, &jsonState{}) {
+	if !stringifyValue(v, "", &b, state) {
 		return Undefined
 	}
 	return String(b.String())
@@ -27,12 +79,178 @@ func JSONStringify(v Value) Value {
 
 // JSONStringifyFast skips toJSON lookups for plain primitive trees and falls
 // back to JSONStringify when a custom toJSON or unsupported value is present.
-func JSONStringifyFast(v Value) Value {
-	var b strings.Builder
-	if stringifyValueFast(v, &b, &jsonState{}) {
-		return String(b.String())
+// It accepts the same (value, replacer, space) argument list as JSON.stringify.
+func JSONStringifyFast(args ...Value) Value {
+	v := Arg(args, 0)
+	space := jsonSpaceUnit(Arg(args, 2))
+	replacerKeys := jsonReplacerKeys(Arg(args, 1))
+	if space == "" && replacerKeys == nil {
+		var b strings.Builder
+		if stringifyValueFast(v, &b, &jsonState{}) {
+			return String(b.String())
+		}
+		return JSONStringify(args...)
 	}
-	return JSONStringify(v)
+	state := &jsonState{space: space, replacerKeys: replacerKeys}
+	var b strings.Builder
+	if !stringifyValuePretty(v, "", &b, state, "") {
+		return Undefined
+	}
+	return String(b.String())
+}
+
+// stringifyValuePretty is the pretty-printing serializer. It always performs
+// toJSON lookups (matching JSON.stringify semantics) and honors the state's
+// space and replacer key filter. indent is the current indentation prefix.
+func stringifyValuePretty(v Value, key string, b *strings.Builder, state *jsonState, indent string) bool {
+	if isObjectLike(v) {
+		if result, ok := callMember(v, "toJSON", String(key)); ok {
+			v = result
+		}
+	}
+	switch v.kind {
+	case KindUndefined, KindFunction:
+		return false
+	case KindNull:
+		b.WriteString("null")
+		return true
+	case KindBoolean:
+		if v.num != 0 {
+			b.WriteString("true")
+		} else {
+			b.WriteString("false")
+		}
+		return true
+	case KindNumber:
+		if math.IsNaN(v.num) || math.IsInf(v.num, 0) {
+			b.WriteString("null")
+		} else {
+			b.WriteString(formatNumberJS(v.num))
+		}
+		return true
+	case KindString:
+		b.WriteString(quoteJSONString(v.units))
+		return true
+	case KindObject:
+		o := v.object
+		o.syncSlots()
+		if o == nil {
+			b.WriteString("null")
+			return true
+		}
+		if state.objects == nil {
+			state.objects = make(map[*Object]bool)
+		}
+		if state.objects[o] {
+			Throw(TypeError("Converting circular structure to JSON"))
+		}
+		state.objects[o] = true
+		defer delete(state.objects, o)
+		childIndent := indent + state.space
+		b.WriteByte('{')
+		first := true
+		for _, p := range orderedProps(o.props) {
+			if p.value.kind == KindUndefined || p.value.kind == KindFunction {
+				continue
+			}
+			if state.replacerKeys != nil && !state.replacerKeys[p.key] {
+				continue
+			}
+			var valueBuilder strings.Builder
+			if !stringifyValuePretty(p.value, p.key, &valueBuilder, state, childIndent) {
+				continue
+			}
+			if !first {
+				b.WriteString(",")
+			}
+			first = false
+			if state.space != "" {
+				b.WriteString("\n")
+				b.WriteString(childIndent)
+			}
+			b.WriteString(quoteJSONGoString(p.key))
+			b.WriteString(":")
+			if state.space != "" {
+				b.WriteString(" ")
+			}
+			b.WriteString(valueBuilder.String())
+		}
+		if first {
+			b.WriteByte('}')
+			return true
+		}
+		if state.space != "" {
+			b.WriteString("\n")
+			b.WriteString(indent)
+		}
+		b.WriteByte('}')
+		return true
+	case KindArray:
+		a := v.array
+		if a == nil {
+			b.WriteString("null")
+			return true
+		}
+		if state.arrays == nil {
+			state.arrays = make(map[*Array]bool)
+		}
+		if state.arrays[a] {
+			Throw(TypeError("Converting circular structure to JSON"))
+		}
+		state.arrays[a] = true
+		defer delete(state.arrays, a)
+		childIndent := indent + state.space
+		b.WriteByte('[')
+		first := true
+		for i := 0; i < a.length; i++ {
+			element := a.Get(i)
+			if element.kind == KindUndefined || element.kind == KindFunction {
+				if state.space != "" {
+					if !first {
+						b.WriteString(",")
+					}
+					first = false
+					b.WriteString("\n")
+					b.WriteString(childIndent)
+					b.WriteString("null")
+				}
+				continue
+			}
+			var valueBuilder strings.Builder
+			if !stringifyValuePretty(element, strconv.Itoa(i), &valueBuilder, state, childIndent) {
+				if state.space != "" {
+					if !first {
+						b.WriteString(",")
+					}
+					first = false
+					b.WriteString("\n")
+					b.WriteString(childIndent)
+					b.WriteString("null")
+				}
+				continue
+			}
+			if !first {
+				b.WriteString(",")
+			}
+			first = false
+			if state.space != "" {
+				b.WriteString("\n")
+				b.WriteString(childIndent)
+			}
+			b.WriteString(valueBuilder.String())
+		}
+		if first {
+			b.WriteByte(']')
+			return true
+		}
+		if state.space != "" {
+			b.WriteString("\n")
+			b.WriteString(indent)
+		}
+		b.WriteByte(']')
+		return true
+	}
+	return false
 }
 
 func stringifyValueFast(v Value, b *strings.Builder, state *jsonState) bool {

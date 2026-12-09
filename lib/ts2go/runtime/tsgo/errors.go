@@ -185,30 +185,38 @@ func joinWithSpace(parts []string) string {
 
 // Error constructs a plain error object with name and message properties.
 func Error(message string) Value {
-	o := NewObject()
-	Set(o, String("name"), String("Error"))
-	Set(o, String("message"), String(message))
-	return o
+	return stampError(NewObject(), "Error", message)
 }
 
 // TypeError constructs an error object with the given message.
 func TypeError(message string) Value {
-	return namedError("TypeError", message)
+	return stampError(NewObject(), "TypeError", message)
 }
 
 // RangeError constructs an error object with the given message.
 func RangeError(message string) Value {
-	return namedError("RangeError", message)
+	return stampError(NewObject(), "RangeError", message)
 }
 
 // SyntaxError constructs an error object with the given message.
 func SyntaxError(message string) Value {
-	return namedError("SyntaxError", message)
+	return stampError(NewObject(), "SyntaxError", message)
 }
 
-func namedError(name, message string) Value {
-	o := NewObject()
+// isErrorCtor is the stable native function used as the right operand of
+// `instanceof Error`. InstanceOf compares function pointers against it.
+var isErrorCtor = func(this Value, args ...Value) Value { return Error(Arg(args, 0).GoString()) }
+
+// ErrorCtor is the constructor value for `instanceof Error` membership checks.
+var ErrorCtor = Func(isErrorCtor)
+
+// stampError builds an error object with name and message and stamps the hidden
+// error marker so `instanceof Error` can recognise it.
+func stampError(o Value, name, message string) Value {
 	Set(o, String("name"), String(name))
 	Set(o, String("message"), String(message))
+	if o.object != nil {
+		o.object.setHidden(hiddenError, true)
+	}
 	return o
 }

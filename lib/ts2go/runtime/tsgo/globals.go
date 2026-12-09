@@ -177,6 +177,21 @@ func NumberParseInt(args ...Value) Value {
 // IsArray implements Array.isArray.
 func IsArray(v Value) bool { return v.kind == KindArray }
 
+// GlobalParseInt implements the global parseInt.
+func GlobalParseInt(args ...Value) Value { return NumberParseInt(args...) }
+
+// GlobalParseFloat implements the global parseFloat.
+func GlobalParseFloat(args ...Value) Value { return NumberParseFloat(args...) }
+
+// GlobalIsNaN implements the global isNaN.
+func GlobalIsNaN(args ...Value) Value { return Bool(math.IsNaN(Arg(args, 0).ToNumber())) }
+
+// GlobalIsFinite implements the global isFinite.
+func GlobalIsFinite(args ...Value) Value {
+	n := Arg(args, 0).ToNumber()
+	return Bool(!math.IsNaN(n) && !math.IsInf(n, 0))
+}
+
 // Math is a convenience value exposing the math functions as object methods.
 var Math = func() Value {
 	o := NewObject()
@@ -211,7 +226,7 @@ var JSON = func() Value {
 
 // JSONStringifyFunc and JSONParseValueFunc adapt the JSON functions to the
 // func(...Value) Value shape used by Native and emitted code.
-func JSONStringifyFunc(args ...Value) Value { return JSONStringify(Arg(args, 0)) }
+func JSONStringifyFunc(args ...Value) Value { return JSONStringify(args...) }
 
 // JSONParseValueFunc adapts JSONParseValue for Native and emitted member
 // access, where all arguments arrive in a single slice.

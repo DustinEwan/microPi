@@ -59,7 +59,11 @@ func buildTs2go(ctx context.Context, cacheRoot, srcDir, outPath, name string) er
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(workDir) }()
+	if os.Getenv("TS2GO_KEEP_WORKDIR") == "" {
+		defer func() { _ = os.RemoveAll(workDir) }()
+	} else {
+		fmt.Fprintf(os.Stderr, "ts2go workdir preserved: %s\n", workDir)
+	}
 
 	stageSource := srcDir
 	if info, err := os.Stat(srcDir); err == nil && !info.IsDir() {

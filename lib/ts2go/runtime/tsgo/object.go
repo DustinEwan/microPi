@@ -2,6 +2,7 @@ package tsgo
 
 import (
 	"math"
+	"reflect"
 	"sort"
 	"strconv"
 )
@@ -888,6 +889,14 @@ func InstanceOf(left, right Value) Value {
 	if right.kind == KindUndefined || right.kind == KindNull {
 		return Bool(false)
 	}
+	// `x instanceof Error` matches any object stamped with the hidden error
+	// marker; the built-in error constructors have no prototype chain.
+	if right.kind == KindFunction && right.function != nil && right.function.call != nil && reflect.ValueOf(right.function.call).Pointer() == reflect.ValueOf(isErrorCtor).Pointer() {
+		if marked, ok := left.object.hidden[hiddenError]; ok && marked == true {
+			return Bool(true)
+		}
+		return Bool(false)
+	}
 	cur := left.object.hidden[hiddenConstructor]
 	for depth := 0; cur != nil && depth < 64; depth++ {
 		if v, ok := cur.(Value); ok && StrictEqual(v, right) {
@@ -933,3 +942,8 @@ func SetConstructor(this Value, ctor Value) {
 // hiddenConstructor is the hidden-property key used to stamp class instances
 // with their constructor value so `instanceof` can resolve membership.
 const hiddenConstructor = "\x00constructor"
+
+// hiddenError marks objects produced by the built-in error constructors so
+// `instanceof Error` recognises them even though ts2go errors have no prototype
+// chain.
+const hiddenError = "\x00error"
