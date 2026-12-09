@@ -650,6 +650,12 @@ func getMember(v Value, key string) (Value, bool) {
 				return promiseFinallyMethod, true
 			}
 		}
+		if raw, ok := v.object.hiddenValue(mapHiddenKey); ok && key == "size" {
+			return Number(float64(raw.(*mapData).mapLen())), true
+		}
+		if raw, ok := v.object.hiddenValue(setHiddenKey); ok && key == "size" {
+			return Number(float64(raw.(*setData).setLen())), true
+		}
 		if p, ok := v.object.hiddenMember(key); ok {
 			return p, true
 		}

@@ -24,6 +24,15 @@ func builtinMember(v Value, name string) (Value, bool) {
 			return fn, true
 		}
 	}
+	if fn, ok := mapMember(v, name); ok {
+		return fn, true
+	}
+	if fn, ok := setMember(v, name); ok {
+		return fn, true
+	}
+	if fn, ok := weakMapMember(v, name); ok {
+		return fn, true
+	}
 	if fn, ok := objectMethod(name); ok {
 		return fn, true
 	}
