@@ -1,6 +1,7 @@
 package tsgo
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"time"
@@ -37,50 +38,103 @@ func NewDate(args ...Value) Value {
 		}
 	}
 	obj := NewObject()
+	// cell is the mutable epoch-millisecond storage shared by every method.
+	// Setter methods (setTime, setDate, setHours, ...) mutate it, and the
+	// getters and valueOf read it, so mutations are observed by later reads and
+	// by primitive coercion (toPrimitive calls valueOf).
+	cell := new(float64)
+	*cell = millis
+	commit := func() { obj.object.setHidden(dateMillisKey, *cell) }
 	obj.object.setHidden(dateMillisKey, millis)
-	obj.object.setHidden("getTime", Native(func(_ ...Value) Value { return Number(millis) }))
-	obj.object.setHidden("valueOf", Native(func(_ ...Value) Value { return Number(millis) }))
+	obj.object.setHidden("getTime", Native(func(_ ...Value) Value { return Number(*cell) }))
+	obj.object.setHidden("valueOf", Native(func(_ ...Value) Value { return Number(*cell) }))
 	obj.object.setHidden("toISOString", Native(func(_ ...Value) Value {
-		return String(time.UnixMilli(int64(millis)).UTC().Format("2006-01-02T15:04:05.000Z"))
+		return String(time.UnixMilli(int64(*cell)).UTC().Format("2006-01-02T15:04:05.000Z"))
 	}))
 	obj.object.setHidden("toJSON", Native(func(_ ...Value) Value {
-		return String(time.UnixMilli(int64(millis)).UTC().Format("2006-01-02T15:04:05.000Z"))
+		return String(time.UnixMilli(int64(*cell)).UTC().Format("2006-01-02T15:04:05.000Z"))
 	}))
 	obj.object.setHidden("toString", Native(func(_ ...Value) Value {
-		return String(time.UnixMilli(int64(millis)).UTC().Format(time.RFC1123))
+		return String(time.UnixMilli(int64(*cell)).UTC().Format(time.RFC1123))
 	}))
 	obj.object.setHidden("toLocaleString", Native(func(_ ...Value) Value {
-		return String(formatLocaleDate(millis))
+		return String(formatLocaleDate(*cell))
 	}))
 	obj.object.setHidden("toLocaleDateString", Native(func(_ ...Value) Value {
-		return String(time.UnixMilli(int64(millis)).Local().Format("1/2/2006"))
+		return String(time.UnixMilli(int64(*cell)).Local().Format("1/2/2006"))
 	}))
 	obj.object.setHidden("toLocaleTimeString", Native(func(_ ...Value) Value {
-		return String(time.UnixMilli(int64(millis)).Local().Format("3:04:05 PM"))
+		return String(time.UnixMilli(int64(*cell)).Local().Format("3:04:05 PM"))
 	}))
 	obj.object.setHidden("getFullYear", Native(func(_ ...Value) Value {
-		return Number(float64(time.UnixMilli(int64(millis)).Local().Year()))
+		return Number(float64(time.UnixMilli(int64(*cell)).Local().Year()))
 	}))
 	obj.object.setHidden("getMonth", Native(func(_ ...Value) Value {
-		return Number(float64(time.UnixMilli(int64(millis)).Local().Month()))
+		return Number(float64(time.UnixMilli(int64(*cell)).Local().Month()))
 	}))
 	obj.object.setHidden("getDate", Native(func(_ ...Value) Value {
-		return Number(float64(time.UnixMilli(int64(millis)).Local().Day()))
+		return Number(float64(time.UnixMilli(int64(*cell)).Local().Day()))
 	}))
 	obj.object.setHidden("getDay", Native(func(_ ...Value) Value {
-		return Number(float64(time.UnixMilli(int64(millis)).Local().Weekday()))
+		return Number(float64(time.UnixMilli(int64(*cell)).Local().Weekday()))
 	}))
 	obj.object.setHidden("getHours", Native(func(_ ...Value) Value {
-		return Number(float64(time.UnixMilli(int64(millis)).Local().Hour()))
+		return Number(float64(time.UnixMilli(int64(*cell)).Local().Hour()))
 	}))
 	obj.object.setHidden("getMinutes", Native(func(_ ...Value) Value {
-		return Number(float64(time.UnixMilli(int64(millis)).Local().Minute()))
+		return Number(float64(time.UnixMilli(int64(*cell)).Local().Minute()))
 	}))
 	obj.object.setHidden("getSeconds", Native(func(_ ...Value) Value {
-		return Number(float64(time.UnixMilli(int64(millis)).Local().Second()))
+		return Number(float64(time.UnixMilli(int64(*cell)).Local().Second()))
 	}))
 	obj.object.setHidden("getMilliseconds", Native(func(_ ...Value) Value {
-		return Number(math.Mod(millis, 1000))
+		return Number(math.Mod(*cell, 1000))
+	}))
+	// Setters mutate the shared clock and return the new epoch milliseconds,
+	// matching the ECMAScript Date.prototype setters.
+	obj.object.setHidden("setTime", Native(func(args ...Value) Value {
+		*cell = Num(Arg(args, 0))
+		commit()
+		return Number(*cell)
+	}))
+	obj.object.setHidden("setDate", Native(func(args ...Value) Value {
+		t := time.UnixMilli(int64(*cell)).Local()
+		st := time.Date(t.Year(), t.Month(), int(Num(Arg(args, 0))), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
+		*cell = float64(st.UnixMilli())
+		commit()
+		return Number(*cell)
+	}))
+	obj.object.setHidden("setHours", Native(func(args ...Value) Value {
+		t := time.UnixMilli(int64(*cell)).Local()
+		hour, minute, second := t.Clock()
+		ms := t.Nanosecond() / 1000000
+		if len(args) > 0 {
+			hour = int(Num(args[0]))
+		}
+		if len(args) > 1 {
+			minute = int(Num(args[1]))
+		}
+		if len(args) > 2 {
+			second = int(Num(args[2]))
+		}
+		if len(args) > 3 {
+			ms = int(Num(args[3]))
+		}
+		st := time.Date(t.Year(), t.Month(), t.Day(), hour, minute, second, ms*1000000, t.Location())
+		*cell = float64(st.UnixMilli())
+		commit()
+		return Number(*cell)
+	}))
+	obj.object.setHidden("toTimeString", Native(func(_ ...Value) Value {
+		t := time.UnixMilli(int64(*cell)).Local()
+		_, offset := t.Zone()
+		sign := "+"
+		abs := offset
+		if abs < 0 {
+			sign = "-"
+			abs = -abs
+		}
+		return String(fmt.Sprintf("%s GMT%s%02d%02d", t.Format("15:04:05"), sign, abs/3600, (abs%3600)/60))
 	}))
 	return ObjectValue(obj.object)
 }

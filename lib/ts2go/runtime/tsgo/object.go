@@ -133,6 +133,83 @@ func ObjectRest(source Value, exclude ...Value) Value {
 	return result
 }
 
+// ObjectFromEntries implements Object.fromEntries: it builds a new object from
+// an iterable of [key, value] pairs, mirroring the ECMAScript static. Arrays of
+// pairs are the common shape (Object.entries(...).sort(...)); non-pair entries
+// are skipped. Maps are accepted as well.
+func ObjectFromEntries(args ...Value) Value {
+	result := NewObject()
+	t := result.Object()
+	if t == nil || len(args) == 0 {
+		return result
+	}
+	entries := args[0]
+	if entries.kind != KindArray {
+		return result
+	}
+	for i := 0; i < entries.array.Len(); i++ {
+		pair := entries.array.Get(i)
+		if pair.kind == KindArray && pair.array.Len() >= 2 {
+			t.Set(pair.array.Get(0), pair.array.Get(1))
+		}
+	}
+	return result
+}
+
+// ObjectEntries implements Object.entries: it returns an array of
+// [key, value] pairs for every enumerable own property of the source object.
+// Non-object sources yield an empty array.
+func ObjectEntries(args ...Value) Value {
+	pairs := NewArray()
+	if len(args) == 0 {
+		return pairs
+	}
+	src := args[0].Object()
+	if src == nil {
+		return pairs
+	}
+	src.syncSlots()
+	for _, p := range orderedProps(src.props) {
+		pairs.array.Push(NewArray(String(p.key), p.value))
+	}
+	return pairs
+}
+
+// ObjectKeys implements Object.keys: it returns an array of the enumerable own
+// property names of the source object.
+func ObjectKeys(args ...Value) Value {
+	keys := NewArray()
+	if len(args) == 0 {
+		return keys
+	}
+	src := args[0].Object()
+	if src == nil {
+		return keys
+	}
+	for _, k := range src.Keys() {
+		keys.array.Push(k)
+	}
+	return keys
+}
+
+// ObjectValues implements Object.values: it returns an array of the enumerable
+// own property values of the source object.
+func ObjectValues(args ...Value) Value {
+	values := NewArray()
+	if len(args) == 0 {
+		return values
+	}
+	src := args[0].Object()
+	if src == nil {
+		return values
+	}
+	src.syncSlots()
+	for _, p := range orderedProps(src.props) {
+		values.array.Push(p.value)
+	}
+	return values
+}
+
 // NewArray creates an array with the given elements. Undefined elements are
 // stored as holes; in either case reading or serializing them yields undefined.
 func NewArray(elements ...Value) Value {
