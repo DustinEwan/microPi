@@ -327,3 +327,18 @@ func HasConfiguredAuth(model tsgo.Value) tsgo.Value {
 	}
 	return boolv(false)
 }
+
+// GetApiKeyAndHeaders implements __ts2goHost_getApiKeyAndHeaders: resolve a
+// model's request credentials (apiKey/headers) through the host. The result is
+// marshalled to JSON for the shim's JSON.parse; an empty string means the shim
+// yields undefined.
+func GetApiKeyAndHeaders(model tsgo.Value) tsgo.Value {
+	if c, ok := currentContext(); ok {
+		result, err := c.ModelRegistry().GetApiKeyAndHeaders(jsonMap(model))
+		if err != nil || result == nil {
+			return strv("")
+		}
+		return jsonResult(result)
+	}
+	return strv("")
+}

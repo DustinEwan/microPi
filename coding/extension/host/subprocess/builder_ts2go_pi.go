@@ -93,6 +93,7 @@ declare function __ts2goHost_setActiveTools(tools: string): void;
 declare function __ts2goHost_setModel(model: string): boolean;
 declare function __ts2goHost_modelComplete(model: string, request: string, options: string): string;
 declare function __ts2goHost_hasConfiguredAuth(model: string): boolean;
+declare function __ts2goHost_getApiKeyAndHeaders(model: string): string;
 declare function __ts2goHost_unsupported(method: string): void;
 declare const performance: { now(): number };
 declare const process: any;
@@ -128,23 +129,6 @@ function __pi_Text(...args: any[]): any { return null; }
 function __pi_Container(...args: any[]): any { return null; }
 function __pi_DynamicBorder(...args: any[]): any { return null; }
 
-class __pi_Set<T> {
-  private items: T[] = [];
-  private cursor = 0;
-  size: number = 0;
-  constructor(values?: T[]) { if (values !== undefined) { this.items = values; } this.size = this.items.length; }
-  next(): { value: T; done: boolean } { return { value: this.items[this.cursor++], done: this.cursor > this.items.length }; }
-  add(value: T): this { if (this.items.indexOf(value) < 0) { this.items.push(value); this.size = this.items.length; } return this; }
-  has(value: T): boolean { return this.items.indexOf(value) >= 0; }
-  delete(value: T): boolean { const i = this.items.indexOf(value); if (i < 0) return false; this.items.splice(i, 1); this.size = this.items.length; return true; }
-  clear(): void { this.items.length = 0; this.size = 0; }
-  values(): T[] { return this.items; }
-  forEach(callback: (value: T, value2: T, set: __pi_Set<T>) => void): void {
-    for (let i = 0; i < this.items.length; i++) {
-      callback(this.items[i], this.items[i], this);
-    }
-  }
-}
 type __pi_SDKBaseValue = {
   render(width: number): string[];
   handleInput(data: string): void;
@@ -231,6 +215,7 @@ class ModelRegistry {
     return JSON.parse(__ts2goHost_modelComplete(JSON.stringify(model), JSON.stringify(request), JSON.stringify(options || {})));
   }
   hasConfiguredAuth(model: any): boolean { return __ts2goHost_hasConfiguredAuth(JSON.stringify(model)); }
+  getApiKeyAndHeaders(model: any): any { const raw = __ts2goHost_getApiKeyAndHeaders(JSON.stringify(model)); return raw === "" ? undefined : JSON.parse(raw); }
 }
 class Context {
   ui: UI;
@@ -637,13 +622,6 @@ func rewritePiTUIConstruction(source string) string {
 	return source
 }
 
-// rewritePiSetConstruction lowers `new Set(...)` to the local bridge stub;
-// ts2go only constructs locally declared classes.
-func rewritePiSetConstruction(source string) string {
-	re := regexp.MustCompile(`\bnew[ \t]+Set(?:<[^<>]*>)?[ \t]*\(`)
-	return re.ReplaceAllString(source, "new __pi_Set(")
-}
-
 // synthesizePiAPIBridge rewrites an ordinary Pi extension into a ts2go library
 // with a fixed Register/Command/Event export trio. Only staged sources are
 // modified; published extension sources stay untouched.
@@ -809,7 +787,6 @@ func synthesizePiAPIBridge(workDir, entry string) error {
 		source = rewritePiBufferCalls(source)
 		source = rewritePiNamespaceBindings(source)
 		source = rewritePiTUIConstruction(source)
-		source = rewritePiSetConstruction(source)
 		source = rewritePiSDKSubclasses(source, sdkClasses)
 		source = rewritePiSpreadProperties(source)
 		source = piRewriteThemeCalls(source)
