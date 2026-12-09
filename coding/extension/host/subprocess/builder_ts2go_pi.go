@@ -131,12 +131,19 @@ function __pi_DynamicBorder(...args: any[]): any { return null; }
 class __pi_Set<T> {
   private items: T[] = [];
   private cursor = 0;
+  size: number = 0;
+  constructor(values?: T[]) { if (values !== undefined) { this.items = values; } this.size = this.items.length; }
   next(): { value: T; done: boolean } { return { value: this.items[this.cursor++], done: this.cursor > this.items.length }; }
-  add(value: T): this { if (this.items.indexOf(value) < 0) this.items.push(value); return this; }
+  add(value: T): this { if (this.items.indexOf(value) < 0) { this.items.push(value); this.size = this.items.length; } return this; }
   has(value: T): boolean { return this.items.indexOf(value) >= 0; }
-  delete(value: T): boolean { const i = this.items.indexOf(value); if (i < 0) return false; this.items.splice(i, 1); return true; }
-  clear(): void { this.items.length = 0; }
+  delete(value: T): boolean { const i = this.items.indexOf(value); if (i < 0) return false; this.items.splice(i, 1); this.size = this.items.length; return true; }
+  clear(): void { this.items.length = 0; this.size = 0; }
   values(): T[] { return this.items; }
+  forEach(callback: (value: T, value2: T, set: __pi_Set<T>) => void): void {
+    for (let i = 0; i < this.items.length; i++) {
+      callback(this.items[i], this.items[i], this);
+    }
+  }
 }
 type __pi_SDKBaseValue = {
   render(width: number): string[];
