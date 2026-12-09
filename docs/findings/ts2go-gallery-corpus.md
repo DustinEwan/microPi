@@ -5,9 +5,11 @@
 > `test/parity/cmd/pigallery` (install → stage → ts2go build → load → wire probes).
 > Runner: `pigallery -upi-bin <bin> -timeout 300s -out <dir>`.
 >
-> **Run:** `/tmp/gallery-run5` against `/tmp/upi-new` (pre-`process`-fix binary),
-> 2026-12-07. Results are a *pre-fix* snapshot; see "process fix" below for what
-> has since landed.
+> **Run:** `/tmp/gallery-run7` against `/tmp/upi-cp` (staging + node:path/fs arity +
+> `__pi_Set` ctor/size/forEach fixes), 2026-12-07. Supersedes `/tmp/gallery-run5`.
+> The staging fix removed the `Cannot find module './x.ts'` blocker for multi-file
+> packages, but they now surface their next errors (Map/Promise/Symbol.iterator/
+> Buffer), so the registered count is unchanged at 7.
 
 ## Headline
 
@@ -32,12 +34,18 @@ is listed per package in the raw report.
 
 | code | # pkgs | meaning |
 |---|---|---|
-| TSG0001 | 32 | TypeScript diagnostic — "Cannot find module …", shim arity, "',' expected" |
+| TSG0001 | 31 | TypeScript diagnostic — member gaps, `Buffer`, shim arity |
+| TSG2001 | 31 | unsupported syntax — `new Map/Set/Promise`, `new Class()` |
 | TSG3002 | 30 | member/method unsupported on a runtime value |
-| TSG2001 | 28 | unsupported syntax — `new Map/Set/Promise`, `new Class()` |
-| TSG3001 | 25 | unsupported global — **`process` (now fixed)**, others |
-| TSG1001 | 24 | destructuring / `import *` / object spread |
-| TSG1004 | 22 | import specifier not a local/alias module; dynamic `import()` |
+| TSG1001 | 29 | destructuring / `import *` / object spread |
+| TSG1002 | 28 | `instanceof` + for-of destructuring |
+| TSG1004 | 26 | import specifier not a local/alias module; dynamic `import()` |
+| TSG3001 | 19 | unsupported global — **`process` (now fixed)**, others |
+
+**run7 `new X` construct counts (occurrences):** `new Map` 1502, `new Promise` 732,
+`new __pi_Set` 677, `new __PiError` 528, `new URL` 416, `new RegExp` 199,
+`new AbortController` 106, `new WeakMap` 73. The `__pi_Set`/`__PiError` residuals
+are `Symbol.iterator` + missing-property gaps, not the constructor itself.
 | TSG1002 | 22 | `instanceof` |
 | TSG4001 | 3  | async generators |
 
