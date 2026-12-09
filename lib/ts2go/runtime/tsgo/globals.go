@@ -1,6 +1,10 @@
 package tsgo
 
-import "math"
+import (
+	"math"
+	"strconv"
+	"strings"
+)
 
 // JavaScript numeric globals.
 var (
@@ -100,6 +104,47 @@ func MathSqrt(args ...Value) Value { return Number(math.Sqrt(Arg(args, 0).ToNumb
 // MathPow implements Math.pow.
 func MathPow(args ...Value) Value {
 	return Number(math.Pow(Arg(args, 0).ToNumber(), Arg(args, 1).ToNumber()))
+}
+
+// NumberIsNaN implements Number.isNaN. Unlike the global isNaN it performs no
+// coercion: only a numeric NaN is true.
+func NumberIsNaN(args ...Value) Value { return Bool(math.IsNaN(Arg(args, 0).ToNumber())) }
+
+// NumberIsFinite implements Number.isFinite.
+func NumberIsFinite(args ...Value) Value {
+	n := Arg(args, 0).ToNumber()
+	return Bool(!math.IsNaN(n) && !math.IsInf(n, 0))
+}
+
+// NumberIsInteger implements Number.isInteger.
+func NumberIsInteger(args ...Value) Value {
+	n := Arg(args, 0).ToNumber()
+	return Bool(!math.IsNaN(n) && !math.IsInf(n, 0) && n == math.Trunc(n))
+}
+
+// NumberParseFloat implements Number.parseFloat.
+func NumberParseFloat(args ...Value) Value {
+	f, err := strconv.ParseFloat(strings.TrimSpace(Arg(args, 0).GoString()), 64)
+	if err != nil {
+		return NaN
+	}
+	return Number(f)
+}
+
+// NumberParseInt implements Number.parseInt.
+func NumberParseInt(args ...Value) Value {
+	s := strings.TrimSpace(Arg(args, 0).GoString())
+	radix := 10
+	if len(args) > 1 {
+		if r := int(Arg(args, 1).ToNumber()); r >= 2 && r <= 36 {
+			radix = r
+		}
+	}
+	i, err := strconv.ParseInt(s, radix, 64)
+	if err != nil {
+		return NaN
+	}
+	return Number(float64(i))
 }
 
 // IsArray implements Array.isArray.
