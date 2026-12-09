@@ -63,6 +63,13 @@ func ReaddirSync(path tsgo.Value) tsgo.Value {
 	return strv(string(out))
 }
 
+// CloseSync implements __ts2goHost_closeSync. The ts2go fs bridges address
+// files by path rather than by descriptor (there is no openSync), so no
+// descriptor is held open; this no-op keeps fd-closing extensions loadable.
+func CloseSync(fd tsgo.Value) tsgo.Value {
+	return tsgo.Undefined
+}
+
 // RmSync implements __ts2goHost_rmSync.
 func RmSync(path, opts tsgo.Value) tsgo.Value {
 	if optBool(opts, "recursive") {

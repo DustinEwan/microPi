@@ -386,28 +386,28 @@ var (
 	piNodeModules         = map[string]string{
 		"node:child_process": "__pi_node_child_process.ts",
 		"node:crypto":        "__pi_node_crypto.ts",
-		"node:fs":          "__pi_node_fs.ts",
-		"node:fs/promises": "__pi_node_fs_promises.ts",
-		"node:os":          "__pi_node_os.ts",
-		"node:path":        "__pi_node_path.ts",
-		"node:buffer":      "__pi_node_buffer.ts",
-		"node:events":      "__pi_node_events.ts",
-		"node:process":     "__pi_node_process.ts",
-		"node:url":         "__pi_node_url.ts",
-		"node:util":        "__pi_node_util.ts",
+		"node:fs":            "__pi_node_fs.ts",
+		"node:fs/promises":   "__pi_node_fs_promises.ts",
+		"node:os":            "__pi_node_os.ts",
+		"node:path":          "__pi_node_path.ts",
+		"node:buffer":        "__pi_node_buffer.ts",
+		"node:events":        "__pi_node_events.ts",
+		"node:process":       "__pi_node_process.ts",
+		"node:url":           "__pi_node_url.ts",
+		"node:util":          "__pi_node_util.ts",
 	}
 	piNodeMembers = map[string][]string{
 		"node:child_process": {"execSync", "execFileSync", "spawnSync"},
 		"node:crypto":        {"createHash", "createHmac", "randomUUID", "randomBytes", "randomInt", "timingSafeEqual"},
-		"node:fs":          {"existsSync", "readFileSync", "writeFileSync", "appendFileSync", "mkdirSync", "readdirSync", "rmSync", "unlinkSync", "copyFileSync", "accessSync", "realpathSync", "chmodSync", "renameSync", "mkdtempSync"},
-		"node:fs/promises": {"readFile", "writeFile"},
-		"node:os":          {"homedir", "hostname", "tmpdir", "platform", "arch", "release", "type", "uptime", "loadavg", "totalmem", "freemem", "cpus", "endianness", "userInfo", "EOL"},
-		"node:path":        {"basename", "join", "resolve", "isAbsolute", "dirname", "extname", "normalize", "relative", "sep", "delimiter"},
-		"node:buffer":      {"toBase64"},
-		"node:events":      {"EventEmitter"},
-		"node:process":     {"argv", "pid", "platform", "version", "env", "exit", "cwd", "hrtime", "nextTick"},
-		"node:url":         {"fileURLToPath", "pathToFileURL", "URL"},
-		"node:util":        {"inspect", "format"},
+		"node:fs":            {"existsSync", "readFileSync", "writeFileSync", "appendFileSync", "mkdirSync", "readdirSync", "rmSync", "unlinkSync", "copyFileSync", "accessSync", "realpathSync", "chmodSync", "renameSync", "mkdtempSync", "closeSync"},
+		"node:fs/promises":   {"readFile", "writeFile", "readdir"},
+		"node:os":            {"homedir", "hostname", "tmpdir", "platform", "arch", "release", "type", "uptime", "loadavg", "totalmem", "freemem", "cpus", "endianness", "userInfo", "EOL"},
+		"node:path":          {"basename", "join", "resolve", "isAbsolute", "dirname", "extname", "normalize", "relative", "sep", "delimiter"},
+		"node:buffer":        {"toBase64"},
+		"node:events":        {"EventEmitter"},
+		"node:process":       {"argv", "pid", "platform", "version", "env", "exit", "cwd", "hrtime", "nextTick"},
+		"node:url":           {"fileURLToPath", "pathToFileURL", "URL"},
+		"node:util":          {"inspect", "format"},
 	}
 )
 
@@ -1694,6 +1694,10 @@ var piNodeStubs = map[string]string{
 	"node:child_process": `declare function __ts2goHost_execSync(command: string, opts: any): string;
 declare function __ts2goHost_execFileSync(file: string, args: string, opts: any): string;
 declare function __ts2goHost_spawnSync(file: string, args: string, opts: any): any;
+export interface ExecFileOptions { cwd?: string; env?: Record<string, string> | undefined; encoding?: string | null; timeout?: number; maxBuffer?: number; killSignal?: string | number; uid?: number; gid?: number; shell?: boolean | string; }
+export interface SpawnOptions { cwd?: string; env?: Record<string, string> | undefined; encoding?: string | null; timeout?: number; stdio?: any; shell?: boolean | string; uid?: number; gid?: number; }
+export type ChildProcess = any;
+export type ChildProcessWithoutNullStreams = any;
 export function execSync(command: string, opts?: any): string { return __ts2goHost_execSync(command, opts); }
 export function execFileSync(file: string, args?: string[], opts?: any): string { return __ts2goHost_execFileSync(file, JSON.stringify(args || []), opts); }
 export function spawnSync(file: string, args?: string[], opts?: any): any { return __ts2goHost_spawnSync(file, JSON.stringify(args || []), opts); }
@@ -1763,11 +1767,15 @@ export function realpathSync(path: string): string { return __ts2goHost_realpath
 export function chmodSync(path: string, mode: number): void { __ts2goHost_chmodSync(path, mode); }
 export function renameSync(oldPath: string, newPath: string): void { __ts2goHost_renameSync(oldPath, newPath); }
 export function mkdtempSync(prefix: string): string { return __ts2goHost_mkdtempSync(prefix); }
+declare function __ts2goHost_closeSync(fd: number): void;
+export function closeSync(fd: number): void { __ts2goHost_closeSync(fd); }
 `,
 	"node:fs/promises": `declare function __ts2goHost_readFile(path: string): string;
 declare function __ts2goHost_writeFile(path: string, content: string): void;
+declare function __ts2goHost_readdirSync(path: string): string;
 export function readFile(path: string, encoding?: string): string { return __ts2goHost_readFile(path); }
 export function writeFile(path: string, content: string): void { __ts2goHost_writeFile(path, content); }
+export function readdir(path: string): string[] { return JSON.parse(__ts2goHost_readdirSync(path)); }
 `,
 	"node:os": `declare function __ts2goHost_homedir(): string;
 declare function __ts2goHost_osHostname(): string;

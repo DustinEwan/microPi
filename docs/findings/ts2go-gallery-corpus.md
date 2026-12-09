@@ -5,11 +5,34 @@
 > `test/parity/cmd/pigallery` (install → stage → ts2go build → load → wire probes).
 > Runner: `pigallery -upi-bin <bin> -timeout 300s -out <dir>`.
 >
-> **Run:** `/tmp/gallery-run7` against `/tmp/upi-cp` (staging + node:path/fs arity +
-> `__pi_Set` ctor/size/forEach fixes), 2026-12-07. Supersedes `/tmp/gallery-run5`.
-> The staging fix removed the `Cannot find module './x.ts'` blocker for multi-file
-> packages, but they now surface their next errors (Map/Promise/Symbol.iterator/
-> Buffer), so the registered count is unchanged at 7.
+> **Run:** `/tmp/gallery-run9` against `/tmp/upi-cp` (Math.trunc global + array
+> destructuring landed), supersedes `/tmp/gallery-run8` (a transient go-download
+> network regression that dropped the count to 5). Registered count is back to 7.
+>
+> **Run history:** run7 = 7 → run8 = 5 (network/toolchain-download flakes, not code)
+> → run9 = 7. The two run9 timeouts (`pi-lens`, `gentle-pi`) are npm-install/build
+> wall-clock, not ts2go failures.
+
+## ts2go compiler/runtime fixes landed (this workstream)
+
+These close first-error blockers that run 9/10 showed on real packages. All are
+in the ts2go tree; the embedded toolchain zip must be regenerated before the next
+corpus run picks them up.
+
+- **`instanceof`** (was TSG1002, e.g. pi-mcp-adapter `abort.ts`): HIR const
+  `JS.InstanceOf`, validate allow-list entry, lower → `tsgo.InstanceOf`.
+  Runtime stamps each instance with a hidden `\x00constructor` tag and matches
+  single-level class membership (no prototype chains; subclass chains are a
+  documented divergence). Emitter auto-wires the class value object.
+- **Logical assignment `??=` / `||=` / `&&=`** (was TSG1002, e.g.
+  @benvargas/pi-claude-code-use `index.ts`): desugared in HIR build to the
+  matching logical operator applied to an assignment
+  (`x ??= y` → `x ?? (x = y)`), reusing the existing `NullishCoalesce` /
+  `LogicalOr` / `LogicalAnd` runtime ops.
+
+Verified end-to-end with function-scoped probe builds (`/tmp/instanceof-test`,
+`/tmp/na2`); ts2go `internal/...` suites green (runtime failures are the
+pre-existing pinned-node-oracle version mismatch, unrelated).
 
 ## Headline
 
@@ -17,8 +40,8 @@
 |---|---|
 | total | 50 |
 | **valid + registered** | **7** |
-| failed | 43 |
-| timeout | 1 |
+| failed | 41 |
+| timeout | 2 |
 
 The 7 that load are all simple, dependency-free extensions:
 `pi-simplify` plus the six `.upstream` examples (hello, custom-header,

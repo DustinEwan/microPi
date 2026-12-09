@@ -102,6 +102,9 @@ func MathRound(args ...Value) Value {
 	return Number(floor)
 }
 
+// MathTrunc implements Math.trunc.
+func MathTrunc(args ...Value) Value { return Number(math.Trunc(Arg(args, 0).ToNumber())) }
+
 // MathSqrt implements Math.sqrt.
 func MathSqrt(args ...Value) Value { return Number(math.Sqrt(Arg(args, 0).ToNumber())) }
 
@@ -174,6 +177,7 @@ var Math = func() Value {
 	obj.Set(String("floor"), Native(func(args ...Value) Value { return MathFloor(args...) }))
 	obj.Set(String("ceil"), Native(func(args ...Value) Value { return MathCeil(args...) }))
 	obj.Set(String("round"), Native(func(args ...Value) Value { return MathRound(args...) }))
+	obj.Set(String("trunc"), Native(func(args ...Value) Value { return MathTrunc(args...) }))
 	obj.Set(String("sqrt"), Native(func(args ...Value) Value { return MathSqrt(args...) }))
 	obj.Set(String("pow"), Native(func(args ...Value) Value { return MathPow(args...) }))
 	obj.Set(String("PI"), Number(math.Pi))

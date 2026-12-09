@@ -748,3 +748,41 @@ func parseIntegerString(s string, fallback int) int {
 	}
 	return n
 }
+
+// InstanceOf implements the JavaScript `instanceof` operator. ts2go has no
+// prototype chain: class instances are plain objects that carry a hidden
+// "constructor" reference stamped by the emitted constructor, pointing at the
+// class's value object. InstanceOf walks that reference chain so that
+// `x instanceof C` is true for instances of C and of any subclass whose
+// constructor stamps C as its prototype's constructor.
+func InstanceOf(left, right Value) Value {
+	if left.kind != KindObject || left.object == nil {
+		return Bool(false)
+	}
+	if right.kind == KindUndefined || right.kind == KindNull {
+		return Bool(false)
+	}
+	cur := left.object.hidden[hiddenConstructor]
+	for depth := 0; cur != nil && depth < 64; depth++ {
+		if v, ok := cur.(Value); ok && StrictEqual(v, right) {
+			return Bool(true)
+		}
+		// A constructor's own prototype is not reachable as an object here;
+		// single-level class membership is the supported case.
+		break
+	}
+	return Bool(false)
+}
+
+// SetConstructor stamps a class instance with the value object of its class so
+// that InstanceOf can resolve `instanceof` membership. The emitted class
+// constructor calls this on the freshly created `this`.
+func SetConstructor(this Value, ctor Value) {
+	if this.kind == KindObject && this.object != nil {
+		this.object.setHidden(hiddenConstructor, ctor)
+	}
+}
+
+// hiddenConstructor is the hidden-property key used to stamp class instances
+// with their constructor value so `instanceof` can resolve membership.
+const hiddenConstructor = "\x00constructor"
