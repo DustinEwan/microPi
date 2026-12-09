@@ -400,14 +400,14 @@ var (
 		"node:child_process": {"execSync", "execFileSync", "spawnSync"},
 		"node:crypto":        {"createHash", "createHmac", "randomUUID", "randomBytes", "randomInt", "timingSafeEqual"},
 		"node:fs":            {"existsSync", "readFileSync", "writeFileSync", "appendFileSync", "mkdirSync", "readdirSync", "rmSync", "unlinkSync", "copyFileSync", "accessSync", "realpathSync", "chmodSync", "renameSync", "mkdtempSync", "closeSync"},
-		"node:fs/promises":   {"readFile", "writeFile", "readdir"},
+		"node:fs/promises":   {"readFile", "writeFile", "readdir", "rename", "mkdir", "rm", "unlink", "chmod", "appendFile", "mkdtemp", "stat", "lstat"},
 		"node:os":            {"homedir", "hostname", "tmpdir", "platform", "arch", "release", "type", "uptime", "loadavg", "totalmem", "freemem", "cpus", "endianness", "userInfo", "EOL"},
-		"node:path":          {"basename", "join", "resolve", "isAbsolute", "dirname", "extname", "normalize", "relative", "sep", "delimiter"},
+		"node:path":          {"basename", "join", "resolve", "isAbsolute", "dirname", "extname", "normalize", "relative", "sep", "delimiter", "parse"},
 		"node:buffer":        {"toBase64"},
 		"node:events":        {"EventEmitter"},
 		"node:process":       {"argv", "pid", "platform", "version", "env", "exit", "cwd", "hrtime", "nextTick"},
 		"node:url":           {"fileURLToPath", "pathToFileURL", "URL"},
-		"node:util":          {"inspect", "format"},
+		"node:util":          {"inspect", "format", "isDeepStrictEqual", "stripVTControlCharacters"},
 	}
 )
 
@@ -1773,9 +1773,27 @@ export function closeSync(fd: number): void { __ts2goHost_closeSync(fd); }
 	"node:fs/promises": `declare function __ts2goHost_readFile(path: string): string;
 declare function __ts2goHost_writeFile(path: string, content: string): void;
 declare function __ts2goHost_readdirSync(path: string): string;
+declare function __ts2goHost_renameSync(oldPath: string, newPath: string): void;
+declare function __ts2goHost_mkdirSync(path: string, opts: any): void;
+declare function __ts2goHost_rmSync(path: string, opts: any): void;
+declare function __ts2goHost_unlinkSync(path: string): void;
+declare function __ts2goHost_chmodSync(path: string, mode: number): void;
+declare function __ts2goHost_appendFileSync(path: string, content: string): void;
+declare function __ts2goHost_mkdtempSync(prefix: string): string;
+declare function __ts2goHost_stat(path: string): any;
+declare function __ts2goHost_lstat(path: string): any;
 export function readFile(path: string, encoding?: string): string { return __ts2goHost_readFile(path); }
 export function writeFile(path: string, content: string): void { __ts2goHost_writeFile(path, content); }
 export function readdir(path: string): string[] { return JSON.parse(__ts2goHost_readdirSync(path)); }
+export function rename(oldPath: string, newPath: string): void { __ts2goHost_renameSync(oldPath, newPath); }
+export function mkdir(path: string, opts?: any): void { __ts2goHost_mkdirSync(path, opts); }
+export function rm(path: string, opts?: any): void { __ts2goHost_rmSync(path, opts); }
+export function unlink(path: string): void { __ts2goHost_unlinkSync(path); }
+export function chmod(path: string, mode: any): void { __ts2goHost_chmodSync(path, mode); }
+export function appendFile(path: string, content: string): void { __ts2goHost_appendFileSync(path, content); }
+export function mkdtemp(prefix: string): string { return __ts2goHost_mkdtempSync(prefix); }
+export function stat(path: string): any { return __ts2goHost_stat(path); }
+export function lstat(path: string): any { return __ts2goHost_lstat(path); }
 `,
 	"node:os": `declare function __ts2goHost_homedir(): string;
 declare function __ts2goHost_osHostname(): string;
@@ -1818,6 +1836,7 @@ declare function __ts2goHost_pathNormalize(path: string): string;
 declare function __ts2goHost_pathRelative(base: string, path: string): string;
 declare function __ts2goHost_pathSep(): string;
 declare function __ts2goHost_pathDelimiter(): string;
+declare function __ts2goHost_pathParse(path: string): any;
 function joinAll(parts: string[]): string {
   let acc: string = "";
   for (let i = 0; i < parts.length; i++) {
@@ -1835,6 +1854,7 @@ export function normalize(path: string): string { return __ts2goHost_pathNormali
 export function relative(base: string, path: string): string { return __ts2goHost_pathRelative(base, path); }
 export const sep: string = __ts2goHost_pathSep();
 export const delimiter: string = __ts2goHost_pathDelimiter();
+export function parse(path: string): any { return __ts2goHost_pathParse(path); }
 `,
 	"node:url": `declare function __ts2goHost_urlFileURLToPath(url: string): string;
 declare function __ts2goHost_urlPathToFileURL(path: string): string;
@@ -1875,8 +1895,12 @@ export class URL {
 `,
 	"node:util": `declare function __ts2goHost_utilInspect(value: any): string;
 declare function __ts2goHost_utilFormat(format: string, args: any): string;
+declare function __ts2goHost_utilIsDeepStrictEqual(a: any, b: any): boolean;
+declare function __ts2goHost_utilStripVTControlCharacters(str: string): string;
 export function inspect(value: any, options?: any): string { return __ts2goHost_utilInspect(value); }
 export function format(fmt: string, ...args: any[]): string { return __ts2goHost_utilFormat(fmt, args); }
+export function isDeepStrictEqual(a: any, b: any): boolean { return __ts2goHost_utilIsDeepStrictEqual(a, b); }
+export function stripVTControlCharacters(str: string): string { return __ts2goHost_utilStripVTControlCharacters(str); }
 `,
 	"node:events": `declare function __ts2goHost_eventsEmitterCreate(self: any): number;
 declare function __ts2goHost_eventsOn(handle: number, name: string, handler: any): void;

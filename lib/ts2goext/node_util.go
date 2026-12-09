@@ -9,6 +9,8 @@ package ts2goext
 // space-separated, matching Node.
 
 import (
+	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -140,4 +142,79 @@ func utilFormatArg(spec byte, v tsgo.Value) string {
 	default: // 'o', 'O'
 		return utilInspectString(v)
 	}
+}
+
+// UtilIsDeepStrictEqual implements __ts2goHost_utilIsDeepStrictEqual:
+// util.isDeepStrictEqual(a, b). Structural comparison over the supported
+// value kinds; objects/arrays recurse, primitives use SameValue semantics
+// (NaN equals NaN). A depth cap guards against cyclic structures.
+func UtilIsDeepStrictEqual(a, b tsgo.Value) tsgo.Value {
+	return boolv(deepStrictEqual(a, b, 0))
+}
+
+func deepStrictEqual(a, b tsgo.Value, depth int) bool {
+	if depth > 100 {
+		return false
+	}
+	ak, bk := a.Kind(), b.Kind()
+	if ak == tsgo.KindNumber && bk == tsgo.KindNumber {
+		an, bn := a.ToNumber(), b.ToNumber()
+		return an == bn || (math.IsNaN(an) && math.IsNaN(bn))
+	}
+	if ak != bk {
+		return false
+	}
+	switch ak {
+	case tsgo.KindUndefined, tsgo.KindNull:
+		return true
+	case tsgo.KindBoolean, tsgo.KindString:
+		return tsgo.StrictEqual(a, b)
+	case tsgo.KindArray:
+		la, lb := tsgo.Length(a), tsgo.Length(b)
+		if la != lb {
+			return false
+		}
+		for i := 0; i < la; i++ {
+			if !deepStrictEqual(tsgo.ArrayGet(a, float64(i)), tsgo.ArrayGet(b, float64(i)), depth+1) {
+				return false
+			}
+		}
+		return true
+	case tsgo.KindObject:
+		ka := utilEnumerableKeySet(a)
+		kb := utilEnumerableKeySet(b)
+		if len(ka) != len(kb) {
+			return false
+		}
+		for k := range ka {
+			if !kb[k] {
+				return false
+			}
+			if !deepStrictEqual(tsgo.Get(a, tsgo.String(k)), tsgo.Get(b, tsgo.String(k)), depth+1) {
+				return false
+			}
+		}
+		return true
+	}
+	return tsgo.StrictEqual(a, b)
+}
+
+func utilEnumerableKeySet(v tsgo.Value) map[string]bool {
+	keys := tsgo.EnumerableKeys(v)
+	n := tsgo.Length(keys)
+	out := make(map[string]bool, n)
+	for i := 0; i < n; i++ {
+		out[txt(tsgo.ArrayGet(keys, float64(i)))] = true
+	}
+	return out
+}
+
+// vtControlCharsRe mirrors Node's util.stripVTControlCharacters pattern: it
+// matches CSI/OSC/DCS escape sequences (ESC or 0x9B introducers) and removes
+// them, leaving ordinary control characters untouched.
+var vtControlCharsRe = regexp.MustCompile(`[\x1B\x9B][[\]()#;?]*(?:(?:(?:(?:;[-a-zA-Z0-9/#&.:=?%@~_]+)*|[a-zA-Z0-9]+(?:;[-a-zA-Z0-9/#&.:=?%@~_]*)*)?\x07)|(?:(?:\d{1,4}(?:;\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~]))`)
+
+// UtilStripVTControlCharacters implements __ts2goHost_utilStripVTControlCharacters.
+func UtilStripVTControlCharacters(s tsgo.Value) tsgo.Value {
+	return strv(vtControlCharsRe.ReplaceAllString(txt(s), ""))
 }

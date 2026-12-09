@@ -132,3 +132,46 @@ func MkdtempSync(prefix tsgo.Value) tsgo.Value {
 	}
 	return strv(tmp)
 }
+
+// Stat implements __ts2goHost_stat (fs/promises.stat): stat a path and return
+// a Stats object. Fake-async: the work is synchronous, so `await` on the
+// result passes the Stats value straight through.
+func Stat(path tsgo.Value) tsgo.Value {
+	info, err := os.Stat(txt(path))
+	if err != nil {
+		return tsgo.Undefined
+	}
+	return nodeStatsValue(info)
+}
+
+// Lstat implements __ts2goHost_lstat (fs/promises.lstat): like Stat but does
+// not follow symlinks.
+func Lstat(path tsgo.Value) tsgo.Value {
+	info, err := os.Lstat(txt(path))
+	if err != nil {
+		return tsgo.Undefined
+	}
+	return nodeStatsValue(info)
+}
+
+// nodeStatsValue builds the object returned by stat/lstat/fstat. Method
+// members are native closures over the captured FileInfo; numeric members use
+// mtime as an approximation for atime/birthtime (not tracked by os.FileInfo).
+func nodeStatsValue(info os.FileInfo) tsgo.Value {
+	res := tsgo.NewObject()
+	mode := info.Mode()
+	mtimeMs := float64(info.ModTime().UnixNano()) / 1e6
+	tsgo.Set(res, tsgo.String("isFile"), tsgo.Native(func(args ...tsgo.Value) tsgo.Value { return boolv(mode.IsRegular()) }))
+	tsgo.Set(res, tsgo.String("isDirectory"), tsgo.Native(func(args ...tsgo.Value) tsgo.Value { return boolv(info.IsDir()) }))
+	tsgo.Set(res, tsgo.String("isBlockDevice"), tsgo.Native(func(args ...tsgo.Value) tsgo.Value { return boolv(mode&os.ModeDevice != 0) }))
+	tsgo.Set(res, tsgo.String("isCharacterDevice"), tsgo.Native(func(args ...tsgo.Value) tsgo.Value { return boolv(false) }))
+	tsgo.Set(res, tsgo.String("isSymbolicLink"), tsgo.Native(func(args ...tsgo.Value) tsgo.Value { return boolv(mode&os.ModeSymlink != 0) }))
+	tsgo.Set(res, tsgo.String("isFIFO"), tsgo.Native(func(args ...tsgo.Value) tsgo.Value { return boolv(mode&os.ModeNamedPipe != 0) }))
+	tsgo.Set(res, tsgo.String("isSocket"), tsgo.Native(func(args ...tsgo.Value) tsgo.Value { return boolv(false) }))
+	tsgo.Set(res, tsgo.String("size"), tsgo.Number(float64(info.Size())))
+	tsgo.Set(res, tsgo.String("mtimeMs"), tsgo.Number(mtimeMs))
+	tsgo.Set(res, tsgo.String("atimeMs"), tsgo.Number(mtimeMs))
+	tsgo.Set(res, tsgo.String("birthtimeMs"), tsgo.Number(mtimeMs))
+	tsgo.Set(res, tsgo.String("mode"), tsgo.Number(float64(mode.Perm())))
+	return res
+}

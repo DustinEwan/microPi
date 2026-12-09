@@ -76,6 +76,42 @@ func PathDelimiter() tsgo.Value {
 	return strv(string(os.PathListSeparator))
 }
 
+// PathParse implements __ts2goHost_pathParse (Node's path.parse): split a
+// path into { root, dir, base, ext, name }. Mirrors Node's POSIX semantics.
+func PathParse(path tsgo.Value) tsgo.Value {
+	p := txt(path)
+	res := tsgo.NewObject()
+	var root, dir, base string
+	if p == "" {
+		base = ""
+	} else if filepath.IsAbs(p) {
+		root = string(filepath.Separator)
+		dir = filepath.Dir(p)
+		base = filepath.Base(p)
+		if dir == p {
+			// p is the root itself (e.g. "/"); dir collapses to root.
+			dir = root
+		}
+	} else {
+		dir = filepath.Dir(p)
+		base = filepath.Base(p)
+		if dir == "." {
+			dir = ""
+		}
+	}
+	ext := nodeExtname(base)
+	name := base
+	if ext != "" && strings.HasSuffix(name, ext) {
+		name = strings.TrimSuffix(name, ext)
+	}
+	tsgo.Set(res, tsgo.String("root"), strv(root))
+	tsgo.Set(res, tsgo.String("dir"), strv(dir))
+	tsgo.Set(res, tsgo.String("base"), strv(base))
+	tsgo.Set(res, tsgo.String("ext"), strv(ext))
+	tsgo.Set(res, tsgo.String("name"), strv(name))
+	return res
+}
+
 // nodeExtname mirrors Node's path.extname: the extension is the suffix from
 // the last dot of the final segment, except that a leading dot (hidden file)
 // yields no extension and all-dot segments only yield "." for three or more
