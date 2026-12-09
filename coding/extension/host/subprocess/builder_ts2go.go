@@ -88,6 +88,21 @@ func buildTs2go(ctx context.Context, cacheRoot, srcDir, outPath, name string) er
 			} else if !isSingleFileEntry(srcDir) {
 				if resolved, err := resolveNodeEntrypoint(findPackageRoot(srcDir)); err == nil {
 					entryRel, _ = filepath.Rel(stageSource, resolved)
+				} else if rel, relErr := filepath.Rel(stageSource, srcDir); relErr == nil {
+					// The package manifest resolves no entry (a nested .js entry under
+					// a dist/ package.json that declares none, say). The staged copy
+					// still lives at the entry's path relative to the stage root; using
+					// the base name here makes the .js -> .ts rename miss it (ENOENT).
+					entryRel = rel
+				}
+			} else if stageSource != srcDir {
+				// A single-file entry staged alongside its package (the stage root
+				// is a directory containing the entry, e.g. a dist/ subpath): the
+				// staged copy lives at the entry's path relative to the stage root,
+				// not at the root under its base name. Using the base name here
+				// makes the .js -> .ts rename below miss the file (ENOENT).
+				if rel, relErr := filepath.Rel(stageSource, srcDir); relErr == nil {
+					entryRel = rel
 				}
 			}
 		} else {
