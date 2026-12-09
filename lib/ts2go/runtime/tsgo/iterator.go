@@ -13,8 +13,8 @@ type iteratorState struct {
 
 const iteratorHiddenKey = "@@ts2go-iterator"
 
-// NewIterator returns an iterator for an array or string. Other objects are
-// used directly when they provide a callable next() method.
+// NewIterator returns an iterator for an array, string, or native Set. Other
+// objects are used directly when they provide a callable next() method.
 func NewIterator(source Value) Value {
 	if obj := source.Object(); obj != nil {
 		if raw, ok := obj.hiddenValue(iteratorHiddenKey); ok {
@@ -25,6 +25,14 @@ func NewIterator(source Value) Value {
 		next, _ := getMember(source, "next")
 		if next.kind == KindFunction {
 			return source
+		}
+		// Native Sets iterate their insertion-ordered items.
+		if raw, ok := obj.hiddenValue(setHiddenKey); ok {
+			if _, ok := raw.(*setData); ok {
+				obj := NewObject().Object()
+				obj.setHidden(iteratorHiddenKey, &iteratorState{source: source})
+				return ObjectValue(obj)
+			}
 		}
 	}
 	if source.Array() != nil || source.kind == KindString {
@@ -84,6 +92,23 @@ func IteratorReturn(iterator Value) Value {
 
 func iteratorStateNext(state *iteratorState) Value {
 	result := NewObject()
+	// Set sources iterate the hidden setData items in insertion order.
+	if obj := state.source.Object(); obj != nil {
+		if raw, ok := obj.hiddenValue(setHiddenKey); ok {
+			if sd, ok := raw.(*setData); ok {
+				index := state.index
+				state.index++
+				if index >= len(sd.items) {
+					Set(result, String("value"), Undefined)
+					Set(result, String("done"), Bool(true))
+					return result
+				}
+				Set(result, String("value"), sd.items[index])
+				Set(result, String("done"), Bool(false))
+				return result
+			}
+		}
+	}
 	if arr := state.source.Array(); arr != nil {
 		index := state.index
 		state.index++
