@@ -392,7 +392,7 @@ var (
 	piNodeMembers = map[string][]string{
 		"node:child_process": {"execSync", "execFileSync", "spawnSync"},
 		"node:crypto":        {"createHash", "createHmac", "randomUUID", "randomBytes", "randomInt", "timingSafeEqual"},
-		"node:fs":          {"existsSync", "readFileSync", "writeFileSync", "appendFileSync", "mkdirSync", "readdirSync", "rmSync", "unlinkSync", "copyFileSync", "accessSync"},
+		"node:fs":          {"existsSync", "readFileSync", "writeFileSync", "appendFileSync", "mkdirSync", "readdirSync", "rmSync", "unlinkSync", "copyFileSync", "accessSync", "realpathSync", "chmodSync", "renameSync", "mkdtempSync"},
 		"node:fs/promises": {"readFile", "writeFile"},
 		"node:os":          {"homedir", "hostname", "tmpdir", "platform", "arch", "release", "type", "uptime", "loadavg", "totalmem", "freemem", "cpus", "endianness", "userInfo", "EOL"},
 		"node:path":        {"basename", "join", "resolve", "isAbsolute", "dirname", "extname", "normalize", "relative", "sep", "delimiter"},
@@ -1748,6 +1748,14 @@ export function rmSync(path: string, opts?: any): void { __ts2goHost_rmSync(path
 export function unlinkSync(path: string): void { __ts2goHost_unlinkSync(path); }
 export function copyFileSync(src: string, dest: string): void { __ts2goHost_copyFileSync(src, dest); }
 export function accessSync(path: string, mode?: any): void { __ts2goHost_accessSync(path); }
+declare function __ts2goHost_realpathSync(path: string): string;
+declare function __ts2goHost_chmodSync(path: string, mode: number): void;
+declare function __ts2goHost_renameSync(oldPath: string, newPath: string): void;
+declare function __ts2goHost_mkdtempSync(prefix: string): string;
+export function realpathSync(path: string): string { return __ts2goHost_realpathSync(path); }
+export function chmodSync(path: string, mode: number): void { __ts2goHost_chmodSync(path, mode); }
+export function renameSync(oldPath: string, newPath: string): void { __ts2goHost_renameSync(oldPath, newPath); }
+export function mkdtempSync(prefix: string): string { return __ts2goHost_mkdtempSync(prefix); }
 `,
 	"node:fs/promises": `declare function __ts2goHost_readFile(path: string): string;
 declare function __ts2goHost_writeFile(path: string, content: string): void;

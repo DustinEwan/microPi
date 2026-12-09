@@ -6,7 +6,9 @@ package ts2goext
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
+	"path/filepath"
 
 	"github.com/DustinEwan/ts2go/runtime/tsgo"
 )
@@ -91,4 +93,35 @@ func CopyFileSync(src, dest tsgo.Value) tsgo.Value {
 func AccessSync(path tsgo.Value) tsgo.Value {
 	_, _ = os.Stat(txt(path))
 	return tsgo.Undefined
+}
+
+// RealpathSync implements __ts2goHost_realpathSync.
+func RealpathSync(path tsgo.Value) tsgo.Value {
+	resolved, err := filepath.EvalSymlinks(txt(path))
+	if err != nil {
+		return strv("")
+	}
+	return strv(resolved)
+}
+
+// ChmodSync implements __ts2goHost_chmodSync.
+func ChmodSync(path, mode tsgo.Value) tsgo.Value {
+	_ = os.Chmod(txt(path), fs.FileMode(uint32(mode.ToNumber())))
+	return tsgo.Undefined
+}
+
+// RenameSync implements __ts2goHost_renameSync.
+func RenameSync(oldPath, newPath tsgo.Value) tsgo.Value {
+	_ = os.Rename(txt(oldPath), txt(newPath))
+	return tsgo.Undefined
+}
+
+// MkdtempSync implements __ts2goHost_mkdtempSync.
+func MkdtempSync(prefix tsgo.Value) tsgo.Value {
+	p := txt(prefix)
+	tmp, err := os.MkdirTemp(filepath.Dir(p), filepath.Base(p))
+	if err != nil {
+		return strv("")
+	}
+	return strv(tmp)
 }
