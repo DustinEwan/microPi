@@ -84,6 +84,55 @@ func NewObject() Value {
 	return ObjectValue(&Object{})
 }
 
+// SpreadObjectInto copies the enumerable own properties of source into target,
+// mirroring the object spread semantics of {...source}. Non-object sources
+// (undefined, null, primitives) contribute nothing. Returns target.
+func SpreadObjectInto(target, source Value) Value {
+	t := target.Object()
+	if t == nil {
+		return target
+	}
+	t.syncSlots()
+	switch source.kind {
+	case KindObject:
+		src := source.object
+		src.syncSlots()
+		for _, p := range orderedProps(src.props) {
+			setProp(&t.props, p.key, p.value)
+		}
+	case KindArray:
+		src := source.array
+		for i := 0; i < src.length; i++ {
+			setProp(&t.props, strconv.Itoa(i), src.Get(i))
+		}
+	}
+	return target
+}
+
+// ObjectRest returns a new object containing every enumerable own property of
+// source except the keys named by exclude, mirroring object rest destructuring
+// (const {a, ...rest} = source). Non-object sources yield an empty object.
+func ObjectRest(source Value, exclude ...Value) Value {
+	result := NewObject()
+	t := result.Object()
+	src := source.Object()
+	if src == nil || t == nil {
+		return result
+	}
+	src.syncSlots()
+	t.syncSlots()
+	skip := make(map[string]bool, len(exclude))
+	for _, e := range exclude {
+		skip[propertyKey(e)] = true
+	}
+	for _, p := range orderedProps(src.props) {
+		if !skip[p.key] {
+			setProp(&t.props, p.key, p.value)
+		}
+	}
+	return result
+}
+
 // NewArray creates an array with the given elements. Undefined elements are
 // stored as holes; in either case reading or serializing them yields undefined.
 func NewArray(elements ...Value) Value {
@@ -772,6 +821,27 @@ func InstanceOf(left, right Value) Value {
 		break
 	}
 	return Bool(false)
+}
+
+// In implements the JavaScript `in` operator. It reports whether the key
+// (left) is present in the object (right). ts2go has no prototype chain, so
+// this checks own properties, array indices, and built-in members only.
+func In(left, right Value) Value {
+	switch right.kind {
+	case KindObject, KindArray, KindFunction:
+	default:
+		return Bool(false)
+	}
+	key := propertyKey(left)
+	// An out-of-range numeric index is not an array member, even though
+	// property access on it yields undefined.
+	if right.kind == KindArray {
+		if i, ok := arrayIndex(key); ok {
+			return Bool(i >= 0 && i < right.array.length)
+		}
+	}
+	_, ok := getMember(right, key)
+	return Bool(ok)
 }
 
 // SetConstructor stamps a class instance with the value object of its class so
