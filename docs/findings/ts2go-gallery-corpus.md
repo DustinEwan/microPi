@@ -87,7 +87,8 @@ High-frequency families:
 
 - `new Map()` / `new Set()` / `new Promise()` / `new SomeClass()` (TSG2001) —
   runtime needs Map/Set; `new` is only allowed for class declarations today.
-- destructuring declarations, object spread, `import * as ns` (TSG1001/TSG1004).
+- ~~destructuring declarations~~ — array + object destructuring now supported
+  (see "What has landed"); object spread, `import * as ns` remain (TSG1001/TSG1004).
 - `instanceof` (TSG1002) — needs a hidden class tag on constructors.
 - dynamic `import()` (TSG1004).
 
@@ -121,6 +122,18 @@ High-frequency families:
 - **node:fs shim expanded** (microPi `2fa879fac`): `appendFileSync`, `mkdirSync`,
   `readdirSync`, `rmSync`, `unlinkSync`, `copyFileSync`, `accessSync` + Go bridges
   in `lib/ts2goext/nodefs.go`.
+- **Map/Set/WeakMap + Promise ctor + URL/RegExp/Number statics + localeCompare**
+  (ts2go `a21b273`): jsapi method registry (`ReceiverMap/ReceiverSet/ReceiverWeakMap`),
+  `Classify` for map/set/weakmap, `toString`/`valueOf`. Clears the `new Map/Set/WeakMap`
+  and `new Promise<T>` construct gaps (run7 counts: `new Map` 1502, `new Promise` 732).
+- **Array destructuring** (ts2go `49d76f3`): `const [a, b, ...rest] = arr` now lowers
+  (positional `source[i]`, rest `source.slice(i)`); defaults and holes-in-default
+  position fail closed; for-of array patterns remain unsupported. **Limitation:**
+  module-level destructured bindings are assigned via IIFE in `main()` while the
+  hoisted `var`-block initializers run in `init()` first, so a later module-level
+  declaration that reads a destructured binding sees its zero value. Function-local
+  destructuring (the common case) is unaffected; object destructuring shares this
+  pre-existing limitation.
 
 ## Recommended order of attack
 
