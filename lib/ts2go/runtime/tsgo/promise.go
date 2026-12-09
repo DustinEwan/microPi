@@ -158,6 +158,31 @@ func PromiseResolveFunc(args ...Value) Value { return PromiseResolve(Arg(args, 0
 
 func PromiseRejectFunc(args ...Value) Value { return PromiseReject(Arg(args, 0)) }
 
+// NewPromise implements new Promise(executor). The executor is invoked
+// synchronously with (resolve, reject); resolve assimilates its argument
+// (thenables settle in a later microtask), and a throw inside the executor
+// rejects the promise with the thrown value.
+func NewPromise(executor Value) Value {
+	if executor.kind != KindFunction || executor.function == nil || executor.function.call == nil {
+		Throw(TypeError("Promise executor is not a function"))
+	}
+	promise, data := newPromise()
+	resolveFn := Func(func(_ Value, args ...Value) Value {
+		settleResolve, settleReject := promiseSettlers(data)
+		assimilateWithSelf(Arg(args, 0), promise, settleResolve, settleReject)
+		return Undefined
+	})
+	rejectFn := Func(func(_ Value, args ...Value) Value {
+		settlePromise(data, promiseRejected, Arg(args, 0))
+		return Undefined
+	})
+	TryCatch(
+		func() { CallValueOn(executor, Undefined, resolveFn, rejectFn) },
+		func(v Value) { settlePromise(data, promiseRejected, v) },
+	)
+	return promise
+}
+
 // PromiseThen implements Promise.prototype.then. Both callbacks are optional;
 // when a rejection callback is absent the rejection propagates to the promise
 // returned by this call. Callbacks always run as FIFO microtasks, and callback

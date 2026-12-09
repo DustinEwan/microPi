@@ -11,6 +11,10 @@ var (
 	NaN              = Number(math.NaN())
 	Infinity         = Number(math.Inf(1))
 	NegativeInfinity = Number(math.Inf(-1))
+	// Number static constants surfaced to emitted code.
+	NumberEpsilon  = Number(2.220446049250313e-16)
+	NumberMaxValue = Number(math.MaxFloat64)
+	NumberMinValue = Number(5e-324)
 )
 
 // Math constants exposed directly for emitted code.
@@ -120,6 +124,16 @@ func NumberIsFinite(args ...Value) Value {
 func NumberIsInteger(args ...Value) Value {
 	n := Arg(args, 0).ToNumber()
 	return Bool(!math.IsNaN(n) && !math.IsInf(n, 0) && n == math.Trunc(n))
+}
+
+// NumberIsSafeInteger implements Number.isSafeInteger: an integer whose
+// magnitude does not exceed 2^53-1.
+func NumberIsSafeInteger(args ...Value) Value {
+	n := Arg(args, 0).ToNumber()
+	if math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) {
+		return Bool(false)
+	}
+	return Bool(math.Abs(n) <= 9007199254740991)
 }
 
 // NumberParseFloat implements Number.parseFloat.

@@ -11,7 +11,7 @@ func supportedMethodCatalog() map[string][]string {
 			"substr", "indexOf", "lastIndexOf", "includes", "startsWith",
 			"endsWith", "split", "replace", "toLowerCase", "toLocaleLowerCase",
 			"toUpperCase", "toLocaleUpperCase", "trim", "trimStart", "trimEnd",
-			"repeat", "concat", "padStart", "padEnd", "match", "toString", "valueOf",
+			"repeat", "concat", "padStart", "padEnd", "match", "localeCompare", "toString", "valueOf",
 			"hasOwnProperty", "propertyIsEnumerable",
 		},
 		"array": {

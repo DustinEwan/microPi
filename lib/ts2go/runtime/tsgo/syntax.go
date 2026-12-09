@@ -27,6 +27,34 @@ func RegExpValue(source, flags string) Value {
 	return obj
 }
 
+// NewRegExp implements new RegExp(pattern[, flags]). Pattern may be a string
+// or another RegExp-like value; unsupported patterns fail closed on first use
+// through the shared deterministic translator.
+func NewRegExp(args ...Value) Value {
+	pattern := Arg(args, 0)
+	var source string
+	if obj := pattern.Object(); obj != nil {
+		if raw, ok := obj.hiddenValue(regexpSourceKey); ok {
+			if s, ok := raw.(string); ok {
+				source = s
+				if len(args) < 2 {
+					if fraw, ok := obj.hiddenValue(regexpFlagsKey); ok {
+						if fs, ok := fraw.(string); ok {
+							return RegExpValue(source, fs)
+						}
+					}
+				}
+			}
+		}
+	}
+	source = pattern.GoString()
+	flags := ""
+	if len(args) > 1 && !Arg(args, 1).IsUndefined() && !Arg(args, 1).IsNull() {
+		flags = Arg(args, 1).GoString()
+	}
+	return RegExpValue(source, flags)
+}
+
 // RegExpTest applies a RegExp-like value to text. A literal may be passed
 // directly as a source string with optional flags for inline `.test` calls.
 func RegExpTest(regexp, text Value) Value {

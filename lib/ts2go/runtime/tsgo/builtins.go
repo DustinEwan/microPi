@@ -301,6 +301,12 @@ func stringMethod(units []uint16, name string) (Value, bool) {
 		return Native(func(_ ...Value) Value { return String(strings.ToLower(utf16ToGo(units))) }), true
 	case "toUpperCase", "toLocaleUpperCase":
 		return Native(func(_ ...Value) Value { return String(strings.ToUpper(utf16ToGo(units))) }), true
+	case "localeCompare":
+		return Native(func(args ...Value) Value {
+			other := utf16ToGo(Arg(args, 0).ToStringValue().UTF16())
+			// Code-point ordering; locale-sensitive collation is out of scope.
+			return Number(float64(strings.Compare(utf16ToGo(units), other)))
+		}), true
 	case "trim", "trimStart", "trimEnd":
 		return Native(func(_ ...Value) Value {
 			text := utf16ToGo(units)
