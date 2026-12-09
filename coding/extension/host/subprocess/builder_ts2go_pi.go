@@ -1740,8 +1740,8 @@ declare function __ts2goHost_copyFileSync(src: string, dest: string): void;
 declare function __ts2goHost_accessSync(path: string): void;
 export function existsSync(path: string): boolean { return __ts2goHost_fileExists(path); }
 export function readFileSync(path: string, encoding?: string): string { return __ts2goHost_readFile(path); }
-export function writeFileSync(path: string, content: string): void { __ts2goHost_writeFile(path, content); }
-export function appendFileSync(path: string, content: string): void { __ts2goHost_appendFileSync(path, content); }
+export function writeFileSync(path: string, content: string, options?: any): void { __ts2goHost_writeFile(path, content); }
+export function appendFileSync(path: string, content: string, options?: any): void { __ts2goHost_appendFileSync(path, content); }
 export function mkdirSync(path: string, opts?: any): void { __ts2goHost_mkdirSync(path, opts); }
 export function readdirSync(path: string, opts?: any): string[] { return JSON.parse(__ts2goHost_readdirSync(path)); }
 export function rmSync(path: string, opts?: any): void { __ts2goHost_rmSync(path, opts); }
@@ -1803,9 +1803,16 @@ declare function __ts2goHost_pathNormalize(path: string): string;
 declare function __ts2goHost_pathRelative(base: string, path: string): string;
 declare function __ts2goHost_pathSep(): string;
 declare function __ts2goHost_pathDelimiter(): string;
+function joinAll(parts: string[]): string {
+  let acc: string = "";
+  for (let i = 0; i < parts.length; i++) {
+    acc = i === 0 ? parts[i] : acc + "/" + parts[i];
+  }
+  return acc;
+}
 export function basename(path: string): string { return __ts2goHost_basename(path); }
-export function join(a: string, b: string): string { return __ts2goHost_join(a, b); }
-export function resolve(base: string, path: string): string { return __ts2goHost_pathResolve(base, path); }
+export function join(...parts: string[]): string { return __ts2goHost_join(joinAll(parts), ""); }
+export function resolve(...parts: string[]): string { return __ts2goHost_pathResolve(joinAll(parts), ""); }
 export function isAbsolute(path: string): boolean { return __ts2goHost_pathIsAbsolute(path); }
 export function dirname(path: string): string { return __ts2goHost_pathDirname(path); }
 export function extname(path: string): string { return __ts2goHost_pathExtname(path); }
