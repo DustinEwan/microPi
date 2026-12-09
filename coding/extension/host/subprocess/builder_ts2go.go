@@ -406,6 +406,12 @@ func copyDirContentsGuarded(src, dst string, skip, ancestors map[string]bool) er
 		// decides the branch and symlinked directories copy as real trees.
 		info, err := os.Stat(from)
 		if err != nil {
+			// A dangling symlink or an entry removed between ReadDir and Stat
+			// (npm's hidden .package-lock.json and its transient links) must not
+			// abort staging; skip it.
+			if os.IsNotExist(err) {
+				continue
+			}
 			return err
 		}
 		if info.IsDir() {
@@ -419,6 +425,9 @@ func copyDirContentsGuarded(src, dst string, skip, ancestors map[string]bool) er
 		}
 		data, err := os.ReadFile(from)
 		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
 			return err
 		}
 		if err := os.WriteFile(to, data, 0o644); err != nil {
@@ -447,6 +456,12 @@ func ts2goMaterializeNodeModules(pkgRoot, workDir string) error {
 	}
 	if !info.IsDir() {
 		return nil
+	}
+	// copyDirContents does not create the destination root, and workDir exists
+	// but workDir/node_modules does not; create it or the first file write hits
+	// ENOENT (npm's hidden .package-lock.json sorts first and surfaces it).
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
 	}
 	return copyDirContents(src, dst, nil)
 }

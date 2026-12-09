@@ -2,6 +2,7 @@ package tsgo
 
 import (
 	"math"
+	"math/rand"
 	"strconv"
 	"strings"
 )
@@ -113,6 +114,15 @@ func MathPow(args ...Value) Value {
 	return Number(math.Pow(Arg(args, 0).ToNumber(), Arg(args, 1).ToNumber()))
 }
 
+// MathLog implements Math.log (natural logarithm).
+func MathLog(args ...Value) Value { return Number(math.Log(Arg(args, 0).ToNumber())) }
+
+// MathExp implements Math.exp (Euler's number raised to a power).
+func MathExp(args ...Value) Value { return Number(math.Exp(Arg(args, 0).ToNumber())) }
+
+// MathRandom implements Math.random, returning a float in [0, 1).
+func MathRandom(args ...Value) Value { return Number(rand.Float64()) }
+
 // NumberIsNaN implements Number.isNaN. Unlike the global isNaN it performs no
 // coercion: only a numeric NaN is true.
 func NumberIsNaN(args ...Value) Value { return Bool(math.IsNaN(Arg(args, 0).ToNumber())) }
@@ -180,6 +190,9 @@ var Math = func() Value {
 	obj.Set(String("trunc"), Native(func(args ...Value) Value { return MathTrunc(args...) }))
 	obj.Set(String("sqrt"), Native(func(args ...Value) Value { return MathSqrt(args...) }))
 	obj.Set(String("pow"), Native(func(args ...Value) Value { return MathPow(args...) }))
+	obj.Set(String("log"), Native(func(args ...Value) Value { return MathLog(args...) }))
+	obj.Set(String("exp"), Native(func(args ...Value) Value { return MathExp(args...) }))
+	obj.Set(String("random"), Native(func(args ...Value) Value { return MathRandom(args...) }))
 	obj.Set(String("PI"), Number(math.Pi))
 	obj.Set(String("E"), Number(math.E))
 	obj.Set(String("NaN"), NaN)
