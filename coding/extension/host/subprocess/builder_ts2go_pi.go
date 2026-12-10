@@ -1669,6 +1669,22 @@ export class Spacer {
   toString(): string { return ""; }
   render(width: number): string[] { return []; }
 }
+export class SelectList {
+  constructor(items: any[], maxHeight: number, options?: any) {}
+  setSelectedIndex(index: number): void {}
+  onSelect: ((item: any) => void) | undefined;
+  onCancel: (() => void) | undefined;
+  render(width: number): string[] { return []; }
+  invalidate(): void {}
+  handleInput(data: string): void {}
+}
+export class SettingsList {
+  constructor(items: any[], maxHeight: number, theme: any, onValueChange?: (id: string, value: any) => void, onClose?: () => void, options?: any) {}
+  render(width: number): string[] { return []; }
+  invalidate(): void {}
+  handleInput(data: string): void {}
+}
+export type SettingItem = any;
 `
 const piCodeAgentTextStub = `class __pi_TextImpl {
   toString(): string { return ""; }
