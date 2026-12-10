@@ -100,6 +100,9 @@ declare function __ts2goHost_getApiKeyAndHeaders(model: string): string;
 declare function __ts2goHost_modelRefresh(): string;
 declare function __ts2goHost_modelGetError(): string;
 declare function __ts2goHost_modelGetAvailable(): string;
+declare function __ts2goHost_sendMessage(message: string, options: string): void;
+declare function __ts2goHost_newSession(): void;
+declare function __ts2goHost_registerMarkdownTransformer(handler: any): void;
 declare function __ts2goHost_unsupported(method: string): void;
 declare const performance: { now(): number };
 declare const process: any;
@@ -236,6 +239,7 @@ class Context {
   isIdle(): boolean { return __ts2goHost_isIdle(); }
   shutdown(): void { __ts2goHost_shutdown(); }
   getContextUsage(): any { const raw = __ts2goHost_getContextUsage(); return raw === "" ? undefined : JSON.parse(raw); }
+  async newSession(): Promise<void> { __ts2goHost_newSession(); }
 }
 class Pi {
   async exec(command: string, args: string[]): Promise<any> { return JSON.parse(__ts2goHost_execJSON(command, JSON.stringify(args))); }
@@ -269,6 +273,8 @@ class Pi {
   appendEntry(customType: string, data?: any): void { __ts2goHost_appendEntry(customType, JSON.stringify(data === undefined ? null : data)); }
   setActiveTools(tools: string[]): void { __ts2goHost_setActiveTools(JSON.stringify(tools)); }
   setModel(model: any): boolean { return __ts2goHost_setModel(JSON.stringify(model)); }
+  sendMessage(message: any, options?: any): void { __ts2goHost_sendMessage(JSON.stringify(message === undefined ? null : message), JSON.stringify(options === undefined ? {} : options)); }
+  registerMarkdownTransformer(transformer: (markdown: string, context: any) => string): void { __ts2goHost_registerMarkdownTransformer(transformer); }
   registerFlag(name: string, options: any): void { __ts2goHost_registerFlag(name, JSON.stringify(options === undefined ? {} : options)); }
   registerShortcut(key: any, options: any): void { __ts2goHost_unsupported("registerShortcut"); }
   registerMessageRenderer<T = any>(type: string, renderer: (message: T, options: { expanded: boolean; outputPad: boolean }, theme: any, width?: number) => string[] | undefined): void {
