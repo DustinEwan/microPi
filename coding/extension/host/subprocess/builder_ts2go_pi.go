@@ -1684,7 +1684,6 @@ export class SettingsList {
   invalidate(): void {}
   handleInput(data: string): void {}
 }
-export type SettingItem = any;
 `
 const piCodeAgentTextStub = `class __pi_TextImpl {
   toString(): string { return ""; }
