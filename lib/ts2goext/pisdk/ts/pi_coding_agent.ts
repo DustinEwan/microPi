@@ -430,9 +430,11 @@ export class DefaultResourceLoader {
 }
 export function getCapabilities(): any { return {}; }
 export function createAssistantMessageEventStream(...args: any[]): any { return {}; }
-export function parseFrontmatter(content: string): any {
-  const raw = __ts2goHost_parseFrontmatter(content);
-  return raw === "" ? { frontmatter: null, body: content } : JSON.parse(raw);
+// parseFrontmatter is a real generic function (not `any`) so extensions that
+// pass type arguments (parseFrontmatter<Record<string, unknown>>(content))
+// type-check; mirrors the regex pipeline's piParseFrontmatterStub.
+export function parseFrontmatter<T = Record<string, unknown>>(content: string): { frontmatter: T; body: string } {
+  return JSON.parse(__ts2goHost_parseFrontmatter(content));
 }
 
 // Remaining published values: declared without a runtime body, mirroring the

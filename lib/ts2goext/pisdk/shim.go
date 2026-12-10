@@ -58,6 +58,7 @@ var NodeModules = map[string]string{
 	"node:child_process": "node_child_process.ts",
 	"node:crypto":        "node_crypto.ts",
 	"fs":                 "node_fs.ts",
+	"os":                 "node_os.ts",
 	"path":               "node_path.ts",
 	"crypto":             "node_crypto.ts",
 	"child_process":      "node_child_process.ts",

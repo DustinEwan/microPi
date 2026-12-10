@@ -214,6 +214,9 @@ func synthesizePiSDKBridge(workDir, entry string) error {
 		source = piSDKGlobalPreamble + source
 		source = rewritePiSDKNodeImports(source)
 		source = rewritePiErrors(source)
+		// ui.custom<T>(...) carries an explicit result type; the lowering pass
+		// strips the type arguments the way the regex pipeline does.
+		source = rewritePiUICustomGenerics(source)
 		if rel == filepath.ToSlash(entry) {
 			factory, rewritten, ok := rewritePiDefaultExport(workDir, entry, source)
 			if !ok {

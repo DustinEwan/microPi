@@ -21,6 +21,9 @@ export type AutocompleteSuggestions = any;
 export type SelectItem = any;
 export type SettingItem = any;
 export type Key = any;
+// Key is also used as a value (Key.ctrlAlt("p"), Key.up); the type alias alone
+// would make member access a compile error.
+export declare const Key: any;
 export type Theme = any;
 
 export function hyperlink(text: string, url: string): string { return text; }
