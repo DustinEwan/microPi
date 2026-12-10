@@ -103,7 +103,17 @@ declare function __ts2goHost_modelGetAvailable(): string;
 declare function __ts2goHost_sendMessage(message: string, options: string): void;
 declare function __ts2goHost_newSession(): void;
 declare function __ts2goHost_registerMarkdownTransformer(handler: any): void;
+declare function __ts2goHost_setEditorComponent(factory: any): void;
+declare function __ts2goHost_addAutocompleteProvider(factory: any): void;
 declare function __ts2goHost_unsupported(method: string): void;
+// The autocomplete provider surface a fixture factory wraps. The class has no
+// runtime use: it declares the member names the validator's method gate
+// accepts, so a call on the untyped current a factory receives passes
+// validation and lowers to a dynamic member call on the bridge's proxy.
+declare class __pi_AutocompleteSurface {
+  getSuggestions(...args: any[]): any;
+  applyCompletion(...args: any[]): any;
+}
 declare const performance: { now(): number };
 declare const process: any;
 class __pi_Schema {
@@ -204,8 +214,8 @@ class UI {
   setTheme(theme: string): boolean { return __ts2goHost_setTheme(theme); }
   setFooter(factory: any): void { __ts2goHost_unsupported("setFooter"); }
   setHeader(factory: any): void { __ts2goHost_unsupported("setHeader"); }
-  setEditorComponent(factory: any): void { __ts2goHost_unsupported("setEditorComponent"); }
-  addAutocompleteProvider(provider: any): void { __ts2goHost_unsupported("addAutocompleteProvider"); }
+  setEditorComponent(factory: any): void { __ts2goHost_setEditorComponent(factory); }
+  addAutocompleteProvider(provider: any): void { __ts2goHost_addAutocompleteProvider(provider); }
   editor(title: string, initial?: string): any { __ts2goHost_unsupported("editor"); return undefined; }
   input(title: string, placeholder?: string): any { __ts2goHost_unsupported("input"); return undefined; }
 }

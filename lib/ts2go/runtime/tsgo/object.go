@@ -211,6 +211,18 @@ func ObjectValues(args ...Value) Value {
 	return values
 }
 
+// ObjectHasOwn implements Object.hasOwn(target, key): whether the target
+// carries the key as its own property, with no prototype lookup. Node throws a
+// TypeError on a nullish target; a missing target answers false here, as the
+// generated extensions only probe real objects.
+func ObjectHasOwn(args ...Value) Value {
+	if len(args) < 2 {
+		return Bool(false)
+	}
+	_, ok := getOwnMember(args[0], propertyKey(args[1]))
+	return Bool(ok)
+}
+
 // NewArray creates an array with the given elements. Undefined elements are
 // stored as holes; in either case reading or serializing them yields undefined.
 func NewArray(elements ...Value) Value {

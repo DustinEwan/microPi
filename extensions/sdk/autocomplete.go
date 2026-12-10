@@ -147,8 +147,20 @@ func (e *Extension) dispatchAutocomplete(ctx Context, raw json.RawMessage) (any,
 	}
 	if request.Operation == "changed" {
 		// The host rebuilt the provider chain (Pi's setupAutocompleteProvider hands it to the installed editor, interactive-mode.ts:848-850).
-		// An editor component here is a proxy of the host's editor, which already holds the rebuilt provider; nothing in this SDK keeps the descriptor, so its host reference is released at once.
+		// An editor component that takes the chain hears it here, as Pi's setAutocompleteProvider call does; a component that does not take one
+		// is a proxy of the host's editor, which already holds the rebuilt provider, so its host reference is released at once.
 		if request.Current.ID != "" {
+			e.editorMu.Lock()
+			session := e.editor
+			e.editorMu.Unlock()
+			if session != nil && session.component != nil {
+				if _, isSink := session.component.(EditorAutocompleteSink); isSink {
+					if err := session.deliverAutocomplete(ctx, autocompleteProxy(ctx, request.Current)); err != nil {
+						return nil, err
+					}
+					return nil, nil
+				}
+			}
 			releaseAutocompleteLease(autocompleteLeaseCleanup{conn: e.conn, id: request.Current.ID})
 		}
 		return nil, nil

@@ -6,6 +6,7 @@ package tsgo
 // Node's platform names, and cwd/exit/argv/pid read the real process.
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -41,6 +42,20 @@ func processArgvValue() Value {
 	return NewArray(out...)
 }
 
+// processExecPath mirrors Node's process.execPath: the absolute path of the
+// running executable. Under ts2go that is the host binary materializing the
+// extension (os.Executable), which is what sub-agent style packages use to
+// re-invoke the host.
+func processExecPath() Value {
+	if exe, err := os.Executable(); err == nil {
+		if abs, aerr := filepath.Abs(exe); aerr == nil {
+			return String(abs)
+		}
+		return String(exe)
+	}
+	return String("")
+}
+
 // Process is the ambient process global. env is captured once at package
 // initialization, matching the snapshot semantics packages rely on.
 var Process = namespaceValue(map[string]Value{
@@ -55,7 +70,27 @@ var Process = namespaceValue(map[string]Value{
 		os.Exit(code)
 		return Undefined
 	}),
-	"argv":    processArgvValue(),
-	"pid":     Number(float64(os.Getpid())),
-	"version": String("v22.0.0-ts2go"),
+	"argv":     processArgvValue(),
+	"pid":      Number(float64(os.Getpid())),
+	"version":  String("v22.0.0-ts2go"),
+	"execPath": processExecPath(),
+	// nextTick queues a microtask, the runtime's nearest stand-in for Node's
+	// next-tick queue: it runs at the next microtask checkpoint, ahead of any
+	// microtask queued after it. setImmediate defers to a zero-delay timer
+	// turn, as Node's check phase runs on the next event-loop iteration.
+	"nextTick": Native(func(args ...Value) Value {
+		if len(args) == 0 || args[0].Kind() != KindFunction {
+			return Undefined
+		}
+		fn := args[0]
+		rest := args[1:]
+		QueueMicrotask(func() Value { return Call(fn, rest...) })
+		return Undefined
+	}),
+	"setImmediate": Native(func(args ...Value) Value {
+		if len(args) == 0 || args[0].Kind() != KindFunction {
+			return Undefined
+		}
+		return SetTimeout(args[0], Number(0), args[1:]...)
+	}),
 })
