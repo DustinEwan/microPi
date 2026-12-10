@@ -342,3 +342,48 @@ func GetApiKeyAndHeaders(model tsgo.Value) tsgo.Value {
 	}
 	return strv("")
 }
+
+// ModelRefresh implements __ts2goHost_modelRefresh: ctx.modelRegistry.refresh().
+// Reloads the model catalog from models.json. The result is marshalled to JSON;
+// callers that ignore it (fire-and-forget) simply discard the string.
+func ModelRefresh() tsgo.Value {
+	if c, ok := currentContext(); ok {
+		result, err := c.ModelRegistry().Refresh(sdk.ModelsRefreshOptions{})
+		if err != nil {
+			return strv("")
+		}
+		return jsonResult(result)
+	}
+	return strv("")
+}
+
+// ModelGetError implements __ts2goHost_modelGetError: ctx.modelRegistry.getError().
+// Returns the error from the last model catalog load, or an empty string when
+// there is none.
+func ModelGetError() tsgo.Value {
+	if c, ok := currentContext(); ok {
+		errStr, err := c.ModelRegistry().GetError()
+		if err != nil || errStr == nil {
+			return strv("")
+		}
+		return strv(*errStr)
+	}
+	return strv("")
+}
+
+// ModelGetAvailable implements __ts2goHost_modelGetAvailable: ctx.modelRegistry.getAvailable().
+// Returns the list of configured, available models marshalled to JSON for the
+// shim's JSON.parse.
+func ModelGetAvailable() tsgo.Value {
+	if c, ok := currentContext(); ok {
+		models, err := c.ModelRegistry().GetAvailable()
+		if err != nil {
+			return strv("[]")
+		}
+		if models == nil {
+			models = []map[string]any{}
+		}
+		return jsonResult(models)
+	}
+	return strv("[]")
+}

@@ -97,6 +97,9 @@ declare function __ts2goHost_setModel(model: string): boolean;
 declare function __ts2goHost_modelComplete(model: string, request: string, options: string): string;
 declare function __ts2goHost_hasConfiguredAuth(model: string): boolean;
 declare function __ts2goHost_getApiKeyAndHeaders(model: string): string;
+declare function __ts2goHost_modelRefresh(): string;
+declare function __ts2goHost_modelGetError(): string;
+declare function __ts2goHost_modelGetAvailable(): string;
 declare function __ts2goHost_unsupported(method: string): void;
 declare const performance: { now(): number };
 declare const process: any;
@@ -219,6 +222,9 @@ class ModelRegistry {
   }
   hasConfiguredAuth(model: any): boolean { return __ts2goHost_hasConfiguredAuth(JSON.stringify(model)); }
   getApiKeyAndHeaders(model: any): any { const raw = __ts2goHost_getApiKeyAndHeaders(JSON.stringify(model)); return raw === "" ? undefined : JSON.parse(raw); }
+  refresh(): any { const raw = __ts2goHost_modelRefresh(); return raw === "" ? undefined : JSON.parse(raw); }
+  getError(): string { return __ts2goHost_modelGetError(); }
+  getAvailable(): any[] { const raw = __ts2goHost_modelGetAvailable(); return raw === "" ? [] : JSON.parse(raw); }
 }
 class Context {
   ui: UI;
