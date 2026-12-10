@@ -391,7 +391,7 @@ var (
 		"node:util":          "__pi_node_util.ts",
 	}
 	piNodeMembers = map[string][]string{
-		"node:child_process": {"execSync", "execFileSync", "spawnSync"},
+		"node:child_process": {"execSync", "execFileSync", "spawnSync", "spawn"},
 		"node:crypto":        {"createHash", "createHmac", "randomUUID", "randomBytes", "randomInt", "timingSafeEqual"},
 		"node:fs":            {"existsSync", "readFileSync", "writeFileSync", "appendFileSync", "mkdirSync", "readdirSync", "rmSync", "rmdirSync", "unlinkSync", "copyFileSync", "accessSync", "realpathSync", "chmodSync", "renameSync", "mkdtempSync", "closeSync", "statSync"},
 		"node:fs/promises":   {"readFile", "writeFile", "readdir", "rename", "mkdir", "rm", "unlink", "chmod", "appendFile", "mkdtemp", "stat", "lstat"},
@@ -1806,6 +1806,7 @@ var piNodeStubs = map[string]string{
 	"node:child_process": `declare function __ts2goHost_execSync(command: string, opts: any): string;
 declare function __ts2goHost_execFileSync(file: string, args: string, opts: any): string;
 declare function __ts2goHost_spawnSync(file: string, args: string, opts: any): any;
+declare function __ts2goHost_spawn(command: string, args: string, opts: any): any;
 export interface ExecFileOptions { cwd?: string; env?: Record<string, string> | undefined; encoding?: string | null; timeout?: number; maxBuffer?: number; killSignal?: string | number; uid?: number; gid?: number; shell?: boolean | string; }
 export interface SpawnOptions { cwd?: string; env?: Record<string, string> | undefined; encoding?: string | null; timeout?: number; stdio?: any; shell?: boolean | string; uid?: number; gid?: number; }
 export type ChildProcess = any;
@@ -1813,6 +1814,7 @@ export type ChildProcessWithoutNullStreams = any;
 export function execSync(command: string, opts?: any): string { return __ts2goHost_execSync(command, opts); }
 export function execFileSync(file: string, args?: string[], opts?: any): string { return __ts2goHost_execFileSync(file, JSON.stringify(args || []), opts); }
 export function spawnSync(file: string, args?: string[], opts?: any): any { return __ts2goHost_spawnSync(file, JSON.stringify(args || []), opts); }
+export function spawn(command: string, args?: string[], opts?: SpawnOptions): any { return __ts2goHost_spawn(command, JSON.stringify(args || []), opts); }
 `,
 	"node:crypto": `declare function __ts2goHost_hash(algo: string, data: string, encoding: string): string;
 declare function __ts2goHost_hmac(algo: string, key: string, data: string, encoding: string): string;
