@@ -249,7 +249,9 @@ class UI {
     const chosen = __ts2goHost_confirm(title, items.join("\n"));
     return chosen ? items[0] : "";
   }
-  custom(factory: (...args: any[]) => any, opts?: any): any { return __ts2goHost_customTui(); }
+  // custom is generic so call sites may pass an explicit result type
+  // (ctx.ui.custom<T>(...)); untyped methods reject type arguments (TS).
+  custom<T>(factory: (...args: any[]) => any, opts?: any): Promise<T> { return __ts2goHost_customTui(); }
   setStatus(key: string, text?: string): void { if (text === undefined) { __ts2goHost_clearStatus(key); } else { __ts2goHost_setStatus(key, text); } }
   setEditorText(text: string): void { __ts2goHost_setEditorText(text); }
   setTitle(title: string): void { __ts2goHost_setTitle(title); }

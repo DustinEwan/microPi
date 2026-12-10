@@ -9,11 +9,18 @@ package subprocess
 // What the shim path keeps from the regex pipeline:
 //   - rewritePiDefaultExport (default-exported factory -> __pi_extension)
 //   - piLocalJSToTS (local .js specifiers resolve as .ts)
-//   - piAPIWrapper (the Register/Command/Event trio the generated module needs)
+//   - rewritePiErrors (new Error(...) -> new __PiError(...); the compiler
+//     only supports `new` on class declarations) and the global preamble
+//     that declares process/performance and defines __PiError
+//   - namespace-import flattening (rewritePiSDKNodeImports; the compiler
+//     rejects `import * as ns` outright)
+//   - a shim-specific Register/Command/Event wrapper (piSDKAPIWrapper) that
+//     imports the bridge entry points from the shim modules
 //
-// What it drops: every rewritePi*/writePi* pass, the __pi_*.ts ambient stub
-// modules, and the node builtin stub files. Specifier resolution, the
-// registration surface, and the host-call contract come from pisdk instead.
+// What it drops: the SDK-specifier synthesis passes (rewritePiImports,
+// writePiAmbientModules, writePiNodeModules, the __pi_*.ts stub files and
+// value stubs). Specifier resolution, the registration surface, and the
+// host-call contract come from pisdk instead.
 
 import (
 	"crypto/sha256"
