@@ -930,6 +930,11 @@ func rewritePiNodeImports(source string, aliases map[string]string) string {
 		for _, member := range piNodeMembers[spec] {
 			source = strings.ReplaceAll(source, binding+"."+member, binding+"_"+member)
 		}
+		// node:fs exposes the Dirent type for withFileTypes readdir results; rewrite
+		// the type reference so it resolves against the shim's exported interface.
+		if spec == "node:fs" || spec == "fs" {
+			source = strings.ReplaceAll(source, binding+".Dirent", binding+"_Dirent")
+		}
 		// fs.promises.* is a nested namespace: rewrite it to the fs/promises shim.
 		// Only the fs binding exposes a promises sub-namespace, so match it on the
 		// canonical node:fs specifier.
@@ -961,6 +966,11 @@ func rewritePiNodeImports(source string, aliases map[string]string) string {
 				continue
 			}
 			fmt.Fprintf(&out, "import { %s as %s_%s } from \"%s\";\n", member, match[1], member, local)
+		}
+		// Dirent is a type-only export; the named import carries no runtime code
+		// because ts2go lowers Import to a marker statement.
+		if (spec == "node:fs" || spec == "fs") && strings.Contains(source, match[1]+"_Dirent") {
+			fmt.Fprintf(&out, "import { Dirent as %s_Dirent } from \"%s\";\n", match[1], local)
 		}
 		// Emit fs_promises_* imports from the fs/promises shim when the source uses
 		// the fs.promises sub-namespace.
@@ -1834,7 +1844,7 @@ declare function __ts2goHost_readFile(path: string): string;
 declare function __ts2goHost_writeFile(path: string, content: string): void;
 declare function __ts2goHost_appendFileSync(path: string, content: string): void;
 declare function __ts2goHost_mkdirSync(path: string, opts: any): void;
-declare function __ts2goHost_readdirSync(path: string): string;
+declare function __ts2goHost_readdirSync(path: string, opts: any): any;
 declare function __ts2goHost_rmSync(path: string, opts: any): void;
 declare function __ts2goHost_rmdirSync(path: string, opts: any): void;
 declare function __ts2goHost_unlinkSync(path: string): void;
@@ -1845,7 +1855,7 @@ export function readFileSync(path: string, encoding?: string): string { return _
 export function writeFileSync(path: string, content: string, options?: any): void { __ts2goHost_writeFile(path, content); }
 export function appendFileSync(path: string, content: string, options?: any): void { __ts2goHost_appendFileSync(path, content); }
 export function mkdirSync(path: string, opts?: any): void { __ts2goHost_mkdirSync(path, opts); }
-export function readdirSync(path: string, opts?: any): string[] { return JSON.parse(__ts2goHost_readdirSync(path)); }
+export function readdirSync(path: string, opts?: any): any { return __ts2goHost_readdirSync(path, opts); }
 export function rmSync(path: string, opts?: any): void { __ts2goHost_rmSync(path, opts); }
 export function rmdirSync(path: string, opts?: any): void { __ts2goHost_rmdirSync(path, opts); }
 export function unlinkSync(path: string): void { __ts2goHost_unlinkSync(path); }
@@ -1871,11 +1881,21 @@ class __pi_Stats {
   isFIFO(): boolean { return false; }
   isSocket(): boolean { return false; }
 }
+export interface Dirent {
+  name: string;
+  isFile(): boolean;
+  isDirectory(): boolean;
+  isBlockDevice(): boolean;
+  isCharacterDevice(): boolean;
+  isSymbolicLink(): boolean;
+  isFIFO(): boolean;
+  isSocket(): boolean;
+}
 export function statSync(path: string): any { return __ts2goHost_statSync(path); }
 `,
 	"node:fs/promises": `declare function __ts2goHost_readFile(path: string): string;
 declare function __ts2goHost_writeFile(path: string, content: string): void;
-declare function __ts2goHost_readdirSync(path: string): string;
+declare function __ts2goHost_readdirSync(path: string, opts: any): any;
 declare function __ts2goHost_renameSync(oldPath: string, newPath: string): void;
 declare function __ts2goHost_mkdirSync(path: string, opts: any): void;
 declare function __ts2goHost_rmSync(path: string, opts: any): void;
@@ -1887,7 +1907,7 @@ declare function __ts2goHost_stat(path: string): any;
 declare function __ts2goHost_lstat(path: string): any;
 export function readFile(path: string, encoding?: string): string { return __ts2goHost_readFile(path); }
 export function writeFile(path: string, content: string, options?: any): void { __ts2goHost_writeFile(path, content); }
-export function readdir(path: string): string[] { return JSON.parse(__ts2goHost_readdirSync(path)); }
+export function readdir(path: string): string[] { return JSON.parse(__ts2goHost_readdirSync(path, undefined)); }
 export function rename(oldPath: string, newPath: string): void { __ts2goHost_renameSync(oldPath, newPath); }
 export function mkdir(path: string, opts?: any): void { __ts2goHost_mkdirSync(path, opts); }
 export function rm(path: string, opts?: any): void { __ts2goHost_rmSync(path, opts); }

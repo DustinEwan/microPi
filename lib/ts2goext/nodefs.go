@@ -46,11 +46,21 @@ func MkdirSync(path, opts tsgo.Value) tsgo.Value {
 	return tsgo.Undefined
 }
 
-// ReaddirSync implements __ts2goHost_readdirSync.
-func ReaddirSync(path tsgo.Value) tsgo.Value {
+// ReaddirSync implements __ts2goHost_readdirSync. With { withFileTypes: true }
+// it returns an array of Dirent objects carrying the same predicate methods as
+// node:fs (name/isFile/isDirectory/...); otherwise it returns a JSON array of
+// entry names, matching the historical string[] contract.
+func ReaddirSync(path, opts tsgo.Value) tsgo.Value {
 	entries, err := os.ReadDir(txt(path))
 	if err != nil {
 		return strv("[]")
+	}
+	if optBool(opts, "withFileTypes") {
+		dirents := make([]tsgo.Value, 0, len(entries))
+		for _, entry := range entries {
+			dirents = append(dirents, direntValue(entry))
+		}
+		return tsgo.NewArray(dirents...)
 	}
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
@@ -61,6 +71,27 @@ func ReaddirSync(path tsgo.Value) tsgo.Value {
 		return strv("[]")
 	}
 	return strv(string(out))
+}
+
+// direntValue builds a Dirent-shaped object for a directory entry so TS code
+// can call entry.name / entry.isFile() / entry.isDirectory() / ... exactly as
+// against node:fs withFileTypes results. Predicates mirror the os.DirEntry
+// mode bits; the type-only Dirent interface in the node:fs shim gives them types.
+func direntValue(entry os.DirEntry) tsgo.Value {
+	mode := entry.Type()
+	pred := func(test func(fs.FileMode) bool) tsgo.Value {
+		return tsgo.Native(func(args ...tsgo.Value) tsgo.Value { return boolv(test(mode)) })
+	}
+	res := tsgo.NewObject()
+	tsgo.Set(res, tsgo.String("name"), strv(entry.Name()))
+	tsgo.Set(res, tsgo.String("isFile"), pred(func(m fs.FileMode) bool { return m.IsRegular() }))
+	tsgo.Set(res, tsgo.String("isDirectory"), pred(func(m fs.FileMode) bool { return m.IsDir() }))
+	tsgo.Set(res, tsgo.String("isSymbolicLink"), pred(func(m fs.FileMode) bool { return m&fs.ModeSymlink != 0 }))
+	tsgo.Set(res, tsgo.String("isFIFO"), pred(func(m fs.FileMode) bool { return m&fs.ModeNamedPipe != 0 }))
+	tsgo.Set(res, tsgo.String("isSocket"), pred(func(m fs.FileMode) bool { return m&fs.ModeSocket != 0 }))
+	tsgo.Set(res, tsgo.String("isCharacterDevice"), pred(func(m fs.FileMode) bool { return m&fs.ModeCharDevice != 0 }))
+	tsgo.Set(res, tsgo.String("isBlockDevice"), pred(func(m fs.FileMode) bool { return m&fs.ModeDevice != 0 }))
+	return res
 }
 
 // CloseSync implements __ts2goHost_closeSync. The ts2go fs bridges address
