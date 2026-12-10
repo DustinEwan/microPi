@@ -930,6 +930,17 @@ func rewritePiNodeImports(source string, aliases map[string]string) string {
 		for _, member := range piNodeMembers[spec] {
 			source = strings.ReplaceAll(source, binding+"."+member, binding+"_"+member)
 		}
+		// fs.promises.* is a nested namespace: rewrite it to the fs/promises shim.
+		// Only the fs binding exposes a promises sub-namespace, so match it on the
+		// canonical node:fs specifier.
+		if spec == "node:fs" || spec == "fs" {
+			if promisesTarget, ok := piNodeModules["node:fs/promises"]; ok {
+				for _, member := range piNodeMembers["node:fs/promises"] {
+					source = strings.ReplaceAll(source, binding+".promises."+member, binding+"_promises_"+member)
+				}
+				_ = promisesTarget
+			}
+		}
 	}
 	return piNamespaceImport.ReplaceAllStringFunc(source, func(text string) string {
 		match := piNamespaceImport.FindStringSubmatch(text)
@@ -950,6 +961,17 @@ func rewritePiNodeImports(source string, aliases map[string]string) string {
 				continue
 			}
 			fmt.Fprintf(&out, "import { %s as %s_%s } from \"%s\";\n", member, match[1], member, local)
+		}
+		// Emit fs_promises_* imports from the fs/promises shim when the source uses
+		// the fs.promises sub-namespace.
+		if spec == "node:fs" || spec == "fs" {
+			if promisesLocal, ok := piNodeModules["node:fs/promises"]; ok {
+				for _, member := range piNodeMembers["node:fs/promises"] {
+					if strings.Contains(source, match[1]+"_promises_"+member) {
+						fmt.Fprintf(&out, "import { %s as %s_promises_%s } from \"%s\";\n", member, match[1], member, piRelativeSpecifier(promisesLocal))
+					}
+				}
+			}
 		}
 		return out.String()
 	})
@@ -1864,7 +1886,7 @@ declare function __ts2goHost_mkdtempSync(prefix: string): string;
 declare function __ts2goHost_stat(path: string): any;
 declare function __ts2goHost_lstat(path: string): any;
 export function readFile(path: string, encoding?: string): string { return __ts2goHost_readFile(path); }
-export function writeFile(path: string, content: string): void { __ts2goHost_writeFile(path, content); }
+export function writeFile(path: string, content: string, options?: any): void { __ts2goHost_writeFile(path, content); }
 export function readdir(path: string): string[] { return JSON.parse(__ts2goHost_readdirSync(path)); }
 export function rename(oldPath: string, newPath: string): void { __ts2goHost_renameSync(oldPath, newPath); }
 export function mkdir(path: string, opts?: any): void { __ts2goHost_mkdirSync(path, opts); }
