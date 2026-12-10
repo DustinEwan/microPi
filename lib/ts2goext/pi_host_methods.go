@@ -11,9 +11,17 @@ package ts2goext
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/DustinEwan/ts2go/runtime/tsgo"
 	"github.com/MichaelKinsy/PiG/extensions/sdk"
+	"github.com/MichaelKinsy/PiG/internal/codingagent/frontmatter"
+	"github.com/MichaelKinsy/PiG/internal/jsnumber"
+	"github.com/MichaelKinsy/PiG/internal/yaml12"
 )
 
 // Unsupported implements __ts2goHost_unsupported. Shim methods that have no
@@ -386,4 +394,135 @@ func ModelGetAvailable() tsgo.Value {
 		return jsonResult(models)
 	}
 	return strv("[]")
+}
+
+// ParseFrontmatter implements __ts2goHost_parseFrontmatter: Pi's
+// parseFrontmatter (utils/frontmatter.ts). It parses the YAML header and
+// trimmed body of a markdown document and returns the JSON of
+// { frontmatter, body } for the shim's JSON.parse. A malformed header is the
+// error parseFrontmatter throws.
+func ParseFrontmatter(content tsgo.Value) tsgo.Value {
+	doc := frontmatter.ParseOrdered(txt(content))
+	if doc.Err != nil {
+		tsgo.Throw(tsgo.Error("parseFrontmatter: " + doc.Err.Error()))
+		return tsgo.Undefined
+	}
+	var out strings.Builder
+	out.WriteString(`{"frontmatter":`)
+	if err := piWriteYAMLValue(&out, doc.Value); err != nil {
+		tsgo.Throw(tsgo.Error("parseFrontmatter: " + err.Error()))
+		return tsgo.Undefined
+	}
+	out.WriteString(`,"body":`)
+	out.WriteString(piQuoteJS(doc.Body))
+	out.WriteByte('}')
+	return strv(out.String())
+}
+
+// piWriteYAMLValue is JSON.stringify of a value frontmatter.ParseOrdered built:
+// an object lists its array-index keys first, ascending, then the others in
+// insertion order, and a non-finite number is null. A value only an explicit
+// YAML tag builds (a set, a map, a date, a symbol, binary data) is an error.
+func piWriteYAMLValue(out *strings.Builder, value any) error {
+	switch value := value.(type) {
+	case nil:
+		out.WriteString("null")
+	case bool:
+		out.WriteString(strconv.FormatBool(value))
+	case float64:
+		switch {
+		case math.IsNaN(value) || math.IsInf(value, 0):
+			out.WriteString("null")
+		case value == 0:
+			out.WriteString("0")
+		default:
+			out.WriteString(jsnumber.String(value))
+		}
+	case string:
+		out.WriteString(piQuoteJS(value))
+	case []any:
+		out.WriteByte('[')
+		for i, element := range value {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			if err := piWriteYAMLValue(out, element); err != nil {
+				return err
+			}
+		}
+		out.WriteByte(']')
+	case map[string]any:
+		if len(value) != 0 {
+			return fmt.Errorf("frontmatter holds an object whose key order is unknown")
+		}
+		out.WriteString("{}")
+	case *yaml12.Object:
+		out.WriteByte('{')
+		for i, key := range piJavaScriptKeyOrder(value.Keys) {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			out.WriteString(piQuoteJS(key))
+			out.WriteByte(':')
+			if err := piWriteYAMLValue(out, value.Values[key]); err != nil {
+				return err
+			}
+		}
+		out.WriteByte('}')
+	default:
+		return fmt.Errorf("frontmatter holds a value only a YAML tag builds (%T)", value)
+	}
+	return nil
+}
+
+// piJavaScriptKeyOrder is the order Object.keys gives: the array-index keys
+// ("0" up to 4294967294) ascending, then the other keys in insertion order.
+func piJavaScriptKeyOrder(keys []string) []string {
+	var indexes, others []string
+	for _, key := range keys {
+		if number, err := strconv.ParseUint(key, 10, 64); err == nil && number <= math.MaxUint32-1 && strconv.FormatUint(number, 10) == key {
+			indexes = append(indexes, key)
+		} else {
+			others = append(others, key)
+		}
+	}
+	slices.SortFunc(indexes, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(a) - len(b)
+		}
+		return strings.Compare(a, b)
+	})
+	return append(indexes, others...)
+}
+
+// piQuoteJS is QuoteJSONString: a quote, a backslash and the control characters
+// are escaped (\b \f \n \r \t short, the rest as lowercase \u00xx) and every
+// other character, including < > & U+2028 and U+2029, is written as it is.
+func piQuoteJS(text string) string {
+	var out strings.Builder
+	out.WriteByte('"')
+	for _, c := range text {
+		switch {
+		case c == '"':
+			out.WriteString(`\"`)
+		case c == '\\':
+			out.WriteString(`\\`)
+		case c == '\b':
+			out.WriteString(`\b`)
+		case c == '\f':
+			out.WriteString(`\f`)
+		case c == '\n':
+			out.WriteString(`\n`)
+		case c == '\r':
+			out.WriteString(`\r`)
+		case c == '\t':
+			out.WriteString(`\t`)
+		case c < 0x20:
+			fmt.Fprintf(&out, `\u%04x`, c)
+		default:
+			out.WriteRune(c)
+		}
+	}
+	out.WriteByte('"')
+	return out.String()
 }

@@ -1469,6 +1469,17 @@ const piGetCapabilitiesStub = `export function getCapabilities(): any { return {
 const piCreateAssistantMessageEventStreamStub = `export function createAssistantMessageEventStream(...args: any[]): any { return {}; }
 `
 
+// piParseFrontmatterStub mirrors Pi's parseFrontmatter (utils/frontmatter.ts):
+// the parsed YAML header and trimmed body of a markdown document. It is typed
+// as a real generic function (not `any`) so extensions that pass type arguments
+// (parseFrontmatter<Record<string, unknown>>(content)) type-check; the host
+// bridge returns the same { frontmatter, body } shape the Node runtime does.
+const piParseFrontmatterStub = `declare function __ts2goHost_parseFrontmatter(content: string): string;
+export function parseFrontmatter<T = Record<string, unknown>>(content: string): { frontmatter: T; body: string } {
+  return JSON.parse(__ts2goHost_parseFrontmatter(content));
+}
+`
+
 // piValueStubs is the single seam for value-stub coverage. Every ambient module
 // derives its value exports from the parsed-import map via piWriteValueStubs; a
 // name listed here gets its hand-written shim, and any other imported value
@@ -1490,6 +1501,7 @@ var piValueStubs = map[string]string{
 	"completeSimple":                    piCompleteShim,
 	"streamSimple":                      piCompleteShim,
 	"StringEnum":                        piStringEnumStub,
+	"parseFrontmatter":                  piParseFrontmatterStub,
 }
 
 // ts2goShimFingerprint returns a stable digest of the Pi shim-generation surface
