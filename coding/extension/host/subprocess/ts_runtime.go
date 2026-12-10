@@ -52,20 +52,14 @@ type typeScriptRuntimes struct {
 }
 
 // nodeLauncherSet returns the extension set a launcher artifact hosts with its runtime tree, or false for any other artifact.
+// Only isolated launchers carry a sibling runtime tree; the packed-Node cell publication that also hosted one is removed.
 func nodeLauncherSet(binPath, name string) (tsruntime.Set, bool) {
-	var members []tsruntime.Member
-	var tree string
-	if entry, ok := nodeLauncherEntry(binPath); ok {
-		members = []tsruntime.Member{{Name: name, Entry: entry}}
-		tree = binPath + ".runtime"
-	} else if manifest, ok := nodePackedLauncherManifest(binPath); ok {
-		for _, member := range manifest {
-			members = append(members, tsruntime.Member{Name: member.Name, Entry: member.Entry})
-		}
-		tree = filepath.Join(filepath.Dir(binPath), "runtime")
-	} else {
+	entry, ok := nodeLauncherEntry(binPath)
+	if !ok {
 		return tsruntime.Set{}, false
 	}
+	members := []tsruntime.Member{{Name: name, Entry: entry}}
+	tree := binPath + ".runtime"
 	return tsruntime.Set{Key: tsruntime.SetKey(nodeRuntimeDigest(), members), Members: members, RuntimeTree: tree}, true
 }
 

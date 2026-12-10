@@ -4,11 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
-	"github.com/MichaelKinsy/PiG/coding/extension/host/tsruntime"
 	extsource "github.com/MichaelKinsy/PiG/coding/extension/source"
 	"github.com/MichaelKinsy/PiG/internal/pigstrip"
 )
@@ -142,20 +140,6 @@ func usesNodeRuntime(binPath, runtimeLanguage string) bool {
 
 func minimumNodeRuntimeDisplay() string {
 	return strings.TrimSuffix(strings.TrimPrefix(minimumNodeRuntimeVersion, "v"), ".0")
-}
-
-// nodeLauncherCommand runs the node command of a published launcher directly,
-// with the arguments the launcher script would exec. Spawning the launcher
-// costs a shell and a dirname process before node starts. It reports false for
-// any other artifact. The host preflights Node before calling it. Node starts
-// the runtime's bootstrap entry, which registers the loader hooks itself, so
-// the command line carries no --import (typeScriptRuntimeCommand).
-func nodeLauncherCommand(ctx context.Context, binPath string, sel tsruntime.Selection) (*exec.Cmd, bool) {
-	entry, ok := nodeLauncherEntry(binPath)
-	if !ok {
-		return nodePackedLauncherCommand(ctx, binPath, sel)
-	}
-	return typeScriptRuntimeCommand(ctx, sel, binPath+".runtime", "cli.mjs", []string{entry}), true
 }
 
 func buildNode(ctx context.Context, cacheRoot, srcPath, outPath string) error {

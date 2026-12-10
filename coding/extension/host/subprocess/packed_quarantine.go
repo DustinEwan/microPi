@@ -21,7 +21,7 @@ import (
 //
 // Given a successful config load, every explicit Reload always respawns
 // each packed cell still present in the plan with a brand-new process (see
-// stagePackedNode/startGoPackedCell: there is no "keep the existing process
+// startGoPackedCell: there is no "keep the existing process
 // if unchanged" path), and a cell key dropped entirely from the plan is
 // torn down explicitly through the "removed" list, which stops its process
 // before watchPackedProcess can act on it. So every currently-known packed
@@ -29,7 +29,7 @@ import (
 // replaced or already being shut down deliberately - bumping its key's
 // generation now can never make a still-relevant crash invisible.
 //
-// Doing this bump first, instead of only inside stagePackedNode/
+// Doing this bump first, instead of only inside
 // startGoPackedCell once a plan has been computed, closes CNC-002's
 // remaining race: without it, a crash report for a cell key's old process
 // could still observe its generation as current (because the bump for the

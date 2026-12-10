@@ -932,8 +932,8 @@ func (h *Host) stopFailedPackedMember(me *managedExt) {
 // reporting exactly the members named here as failed and leaving every
 // other member - already staged/registered by the same call - untouched.
 //
-// A direct LoadGoPackedCell/LoadRustPackedCell/LoadPythonPackedCell/
-// LoadNodePackedCell caller (not the cell planner) keeps its own documented
+// A direct LoadGoPackedCell/LoadRustPackedCell/LoadPythonPackedCell caller
+// (not the cell planner) keeps its own documented
 // atomic contract instead: each checks for this error type itself and
 // rolls the partial success back, matching its "all contained extensions
 // register, or none do" promise.
@@ -969,7 +969,7 @@ func (e *packedAcceptError) Unwrap() []error {
 
 // rollbackPartialPackedCell tears down every staged member and the shared
 // process they belong to. A direct LoadGoPackedCell/LoadRustPackedCell/
-// LoadPythonPackedCell/LoadNodePackedCell caller (unlike the cell planner's
+// LoadPythonPackedCell caller (unlike the cell planner's
 // LoadAll/Reload path) documents an atomic "all contained extensions
 // register, or none do" contract, so on a packedAcceptError it calls this to
 // restore that contract instead of keeping startGoPackedCell's partial

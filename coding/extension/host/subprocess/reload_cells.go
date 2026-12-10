@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -166,8 +164,10 @@ func (h *Host) stageCell(ctx context.Context, cell CellSpec, oldByName map[strin
 			staged, err := h.stageLisp(ctx, cell, oldByName, &rep)
 			return stageOutcome{staged: staged, report: rep}, err
 		case CellStrategyPackedNode:
-			staged, err := h.stagePackedNode(ctx, cell, oldByName, &rep)
-			return stageOutcome{staged: staged, report: rep}, err
+			// The packed-Node publish/spawn path is removed: TS/JS extension
+			// sources compile through ts2go into packed Go cells, so a packed-Node
+			// plan can no longer be staged or spawned.
+			return stageOutcome{}, fmt.Errorf("packed Node cells are no longer supported")
 		default:
 			return stageOutcome{}, fmt.Errorf("unsupported cell strategy %q", cell.Strategy)
 		}
@@ -346,70 +346,6 @@ func (h *Host) stagePackedRust(ctx context.Context, cell CellSpec, oldByName map
 }
 
 type packedConfigsKey struct{}
-
-func (h *Host) stagePackedNode(ctx context.Context, cell CellSpec, oldByName map[string]*managedExt, rep *ReloadCellReport) ([]stagedManagedExt, error) {
-	nodeExts, unresolved, err := cell.nodeMembers()
-	if err != nil {
-		return nil, err
-	}
-	if len(unresolved) != 0 {
-		// A member whose entry point does not resolve fails alone, with its own error, and the others load, as Pi's loader reports one error per extension
-		// (loader.ts loadExtensions) and as an isolated extension does. Its admission is answered here, since it takes no turn in the cell's process. Its error
-		// is the one an isolated extension gets from the same source, its build's.
-		for _, cfg := range cell.Extensions {
-			if _, gone := unresolved[cfg.Name]; gone && cfg.Source != "" {
-				if _, buildErr := h.builder.BuildContext(ctx, cfg.Name, cfg.Source); buildErr != nil {
-					unresolved[cfg.Name] = fmt.Errorf("build %q: %w", cfg.Name, buildErr)
-				}
-			}
-		}
-		for name, memberErr := range unresolved {
-			if admission := admissionFor(ctx, name); admission != nil {
-				admission.publish(nil, memberErr)
-			}
-		}
-		if len(nodeExts) == 0 {
-			return nil, &packedAcceptError{perMember: unresolved}
-		}
-		cell.Extensions = slices.DeleteFunc(slices.Clone(cell.Extensions), func(cfg ExtConfig) bool {
-			_, gone := unresolved[cfg.Name]
-			return gone
-		})
-	}
-	// Claim this attempt's generation before any build/cache work (CNC-002):
-	// see startNodePackedCell's doc comment.
-	generation := h.nextPackedCellGeneration(cell.Key)
-	cacheRoot := filepath.Dir(h.builder.cacheDir)
-	h.markCellExtensions(cell, "build-check-start")
-	packed, err := buildNodePackedCell(ctx, cacheRoot, cell.Key, nodeExts)
-	if err != nil {
-		return nil, fmt.Errorf("build packed Node cell %s: %w", cell.Key, err)
-	}
-	h.markCellExtensions(cell, "build-check-done")
-	rep.Hash = packed.Hash
-	rep.BinaryPath = packed.BinaryPath
-	rep.Cached = packed.Cached
-	staged, _, err := h.startNodePackedCell(ctx, packed, generation)
-	var acceptErr *packedAcceptError
-	if err != nil {
-		var ok bool
-		if acceptErr, ok = errors.AsType[*packedAcceptError](err); !ok {
-			return nil, fmt.Errorf("reload packed Node cell %s: %w", cell.Key, err)
-		}
-	}
-	rep.Replaced = anyExisting(cell.Extensions, oldByName)
-	if len(unresolved) != 0 {
-		// The members that did load are in staged; the failures a caller without admissions reads are the ones named here.
-		if acceptErr == nil {
-			acceptErr = &packedAcceptError{perMember: make(map[string]error, len(unresolved))}
-		}
-		maps.Copy(acceptErr.perMember, unresolved)
-	}
-	if acceptErr != nil {
-		return staged, acceptErr
-	}
-	return staged, nil
-}
 
 func (h *Host) stagePackedPython(ctx context.Context, cell CellSpec, oldByName map[string]*managedExt, rep *ReloadCellReport) ([]stagedManagedExt, error) {
 	pyExts, err := cell.PythonExtensions()

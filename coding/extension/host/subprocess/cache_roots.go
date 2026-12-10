@@ -99,13 +99,6 @@ func CurrentCacheEntries(configs []ExtConfig, cacheRoot string) (map[string]stru
 			}
 		case CellStrategyPackedLisp:
 			entry, valid, err = lispCurrentEntry(cacheRoot, cell)
-		case CellStrategyPackedNode:
-			exts, convertErr := cell.NodeExtensions()
-			if convertErr != nil {
-				err = convertErr
-			} else {
-				entry, valid, err = CurrentNodePackedCellEntry(cacheRoot, cell.Key, exts)
-			}
 		}
 		if err != nil {
 			errs = append(errs, err)
