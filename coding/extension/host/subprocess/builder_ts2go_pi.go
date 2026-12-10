@@ -767,6 +767,11 @@ func piSourceFiles(workDir, entry string) ([]string, error) {
 }
 
 func synthesizePiAPIBridge(workDir, entry string) error {
+	if ts2goPiSDKShimEnabled() {
+		// T12: the pisdk shim path replaces the regex pipeline when selected;
+		// the regex passes below stay the default until T6 deletes them.
+		return synthesizePiSDKBridge(workDir, entry)
+	}
 	files, err := piSourceFiles(workDir, entry)
 	if err != nil {
 		return err
@@ -1523,6 +1528,13 @@ func ts2goShimFingerprint() string {
 	sort.Strings(stubs)
 	for _, name := range stubs {
 		_, _ = io.WriteString(h, "stub\x00"+name+"\x00"+piValueStubs[name]+"\x00")
+	}
+	// T12: the pipeline selection and the embedded shim sources are part of the
+	// shim surface the compiler consumes; folding them in keeps a cached
+	// extension binary from being served across a shim-path switch or a shim
+	// source change.
+	if ts2goPiSDKShimEnabled() {
+		_, _ = io.WriteString(h, "pisdk\x00"+pisdkShimFingerprint()+"\x00")
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
