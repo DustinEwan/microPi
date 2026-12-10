@@ -69,15 +69,6 @@ func loadShared(t *testing.T, h *Host, configs []ExtConfig) {
 	}
 }
 
-func sharedFixtures(t *testing.T) (nodePacked, nodeIsolated, goPacked ExtConfig) {
-	t.Helper()
-	root := t.TempDir()
-	nodePacked, _ = retainedNodeExtension(t, root, "shared-node.mjs", false)
-	nodeIsolated, _ = retainedNodeExtension(t, root, "shared-isolated.mjs", false)
-	nodeIsolated.Isolation = "isolated"
-	return nodePacked, nodeIsolated, sharedGoFactory(t, "shared-go")
-}
-
 func TestSharedCellsAdmitASecondHostIntoTheRunningProcess(t *testing.T) {
 	// T25: go-cell only. The Node members of the old mixed fixture died on the removed packed-Node-cell spawn path;
 	// the registry semantics this test asserts (one shared process across Hosts, a closing Host sparing the other's)
@@ -304,10 +295,10 @@ func TestReadyCarriesTheHostGroup(t *testing.T) {
 }
 
 func TestSharedCellsOutliveTheSpawnersLoadContext(t *testing.T) {
-	skipWithoutNodeExtensions(t)
-	nodeCellRequireNode(t)
-	nodePacked, nodeIsolated, goPacked := sharedFixtures(t)
-	configs := []ExtConfig{nodePacked, nodeIsolated, goPacked}
+	// go-cell only: the Node members of the old mixed fixture died on the removed
+	// packed-Node-cell spawn path (see TestSharedCellsAdmitASecondHostIntoTheRunningProcess).
+	goPacked := sharedGoFactory(t, "shared-go")
+	configs := []ExtConfig{goPacked}
 	cwd := t.TempDir()
 	registry := NewCellRegistry()
 	t.Cleanup(registry.Close)
@@ -347,9 +338,10 @@ func TestSharedCellsOutliveTheSpawnersLoadContext(t *testing.T) {
 }
 
 func TestSharedCellsNeverShareAQuarantinedCell(t *testing.T) {
-	skipWithoutNodeExtensions(t)
-	nodeCellRequireNode(t)
-	cfg, _ := retainedNodeExtension(t, t.TempDir(), "shared-quarantined.mjs", false)
+	// go-cell only: the packed-Node spawn path this once exercised is removed
+	// (see TestSharedCellsAdmitASecondHostIntoTheRunningProcess); the registry
+	// semantics under test are live for Go packed cells.
+	cfg := sharedGoFactory(t, "shared-quarantined")
 	isolated := cfg
 	isolated.Isolation = "isolated"
 	cwd := t.TempDir()
@@ -360,13 +352,13 @@ func TestSharedCellsNeverShareAQuarantinedCell(t *testing.T) {
 		h.ShareCells(registry)
 		t.Cleanup(func() { h.Shutdown("test done") })
 	}
-	// Host B runs the extension isolated, which registers its process under the isolated Node key; Host A's quarantined cell starts isolated under that same key.
+	// Host B runs the extension isolated, which registers its process under the isolated key; Host A's quarantined cell starts isolated under that same key.
 	loadShared(t, b, []ExtConfig{isolated})
 	hashed := cfg
 	fillContentHash(&hashed) // LoadAll plans the config with its content hash
 	cells := a.planCells([]ExtConfig{hashed})
-	if len(cells) != 1 || cells[0].Strategy != CellStrategyPackedNode {
-		t.Fatalf("plan = %+v, want one packed Node cell", cells)
+	if len(cells) != 1 || cells[0].Strategy != CellStrategyPackedGo {
+		t.Fatalf("plan = %+v, want one packed Go cell", cells)
 	}
 	a.quarantinedCells = map[string]string{cells[0].Key: "crashed"}
 	loadShared(t, a, []ExtConfig{cfg})
