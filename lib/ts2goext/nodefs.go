@@ -80,6 +80,18 @@ func RmSync(path, opts tsgo.Value) tsgo.Value {
 	return tsgo.Undefined
 }
 
+// RmdirSync implements __ts2goHost_rmdirSync. Node's rmdirSync removes a
+// directory; with { recursive: true } it removes the directory tree. We map it
+// onto the same remove logic as rmSync.
+func RmdirSync(path, opts tsgo.Value) tsgo.Value {
+	if optBool(opts, "recursive") {
+		_ = os.RemoveAll(txt(path))
+	} else {
+		_ = os.Remove(txt(path))
+	}
+	return tsgo.Undefined
+}
+
 // UnlinkSync implements __ts2goHost_unlinkSync.
 func UnlinkSync(path tsgo.Value) tsgo.Value {
 	_ = os.Remove(txt(path))

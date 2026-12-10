@@ -393,7 +393,7 @@ var (
 	piNodeMembers = map[string][]string{
 		"node:child_process": {"execSync", "execFileSync", "spawnSync"},
 		"node:crypto":        {"createHash", "createHmac", "randomUUID", "randomBytes", "randomInt", "timingSafeEqual"},
-		"node:fs":            {"existsSync", "readFileSync", "writeFileSync", "appendFileSync", "mkdirSync", "readdirSync", "rmSync", "unlinkSync", "copyFileSync", "accessSync", "realpathSync", "chmodSync", "renameSync", "mkdtempSync", "closeSync", "statSync"},
+		"node:fs":            {"existsSync", "readFileSync", "writeFileSync", "appendFileSync", "mkdirSync", "readdirSync", "rmSync", "rmdirSync", "unlinkSync", "copyFileSync", "accessSync", "realpathSync", "chmodSync", "renameSync", "mkdtempSync", "closeSync", "statSync"},
 		"node:fs/promises":   {"readFile", "writeFile", "readdir", "rename", "mkdir", "rm", "unlink", "chmod", "appendFile", "mkdtemp", "stat", "lstat"},
 		"node:os":            {"homedir", "hostname", "tmpdir", "platform", "arch", "release", "type", "uptime", "loadavg", "totalmem", "freemem", "cpus", "endianness", "userInfo", "EOL"},
 		"node:path":          {"basename", "join", "resolve", "isAbsolute", "dirname", "extname", "normalize", "relative", "sep", "delimiter", "parse"},
@@ -1786,6 +1786,7 @@ declare function __ts2goHost_appendFileSync(path: string, content: string): void
 declare function __ts2goHost_mkdirSync(path: string, opts: any): void;
 declare function __ts2goHost_readdirSync(path: string): string;
 declare function __ts2goHost_rmSync(path: string, opts: any): void;
+declare function __ts2goHost_rmdirSync(path: string, opts: any): void;
 declare function __ts2goHost_unlinkSync(path: string): void;
 declare function __ts2goHost_copyFileSync(src: string, dest: string): void;
 declare function __ts2goHost_accessSync(path: string): void;
@@ -1796,6 +1797,7 @@ export function appendFileSync(path: string, content: string, options?: any): vo
 export function mkdirSync(path: string, opts?: any): void { __ts2goHost_mkdirSync(path, opts); }
 export function readdirSync(path: string, opts?: any): string[] { return JSON.parse(__ts2goHost_readdirSync(path)); }
 export function rmSync(path: string, opts?: any): void { __ts2goHost_rmSync(path, opts); }
+export function rmdirSync(path: string, opts?: any): void { __ts2goHost_rmdirSync(path, opts); }
 export function unlinkSync(path: string): void { __ts2goHost_unlinkSync(path); }
 export function copyFileSync(src: string, dest: string): void { __ts2goHost_copyFileSync(src, dest); }
 export function accessSync(path: string, mode?: any): void { __ts2goHost_accessSync(path); }
