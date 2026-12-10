@@ -1435,6 +1435,7 @@ var piValueStubs = map[string]string{
 	"complete":                          piCompleteShim,
 	"completeSimple":                    piCompleteShim,
 	"streamSimple":                      piCompleteShim,
+	"StringEnum":                        piStringEnumStub,
 }
 
 // piWriteValueStubs emits the value exports for one ambient module. It is the
@@ -1554,6 +1555,23 @@ export function getAgentDir(): string { return __ts2goHost_homedir(); }
 // (the canonical tool example shape) call an undefined binding at module
 // init and crash the generated binary.
 const piDefineToolStub = `export function defineTool(tool: any): any { return tool; }
+`
+
+// piStringEnumStub mirrors Pi's StringEnum (packages/ai/src/utils/string-enum.ts):
+// a string-enum schema `{ type: "string", enum: values }` with optional
+// description/default. Without it, extensions importing StringEnum from pi-ai
+// (e.g. pi-insights' tool/insight schemas) get an undefined binding and crash
+// the generated binary at module init when the schema is constructed.
+const piStringEnumStub = `export function StringEnum(values: any, options?: any): any {
+  const schema: any = { type: "string", enum: values };
+  if (options && options.description) {
+    schema.description = options.description;
+  }
+  if (options && options.default !== undefined) {
+    schema.default = options.default;
+  }
+  return schema;
+}
 `
 const piFetchStub = `declare function __ts2goHost_fetchText(url: string): string;
 export function fetch(url: string): string { return __ts2goHost_fetchText(url); }
