@@ -1,8 +1,11 @@
 package subprocess
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1436,6 +1439,29 @@ var piValueStubs = map[string]string{
 	"completeSimple":                    piCompleteShim,
 	"streamSimple":                      piCompleteShim,
 	"StringEnum":                        piStringEnumStub,
+}
+
+// ts2goShimFingerprint returns a stable digest of the Pi shim-generation surface
+// (the ambient package list and the value-stub table). The extension-binary cache
+// key is computed from the staged source BEFORE buildTs2go synthesizes the ambient
+// Pi stubs, so without this a builder change that alters the shims (e.g. adding a
+// value stub) would not invalidate an already-published binary and a stale one
+// would keep being served. Folding this in makes the cache key track the shim
+// output the compiler actually consumes.
+func ts2goShimFingerprint() string {
+	h := sha256.New()
+	for _, spec := range piAmbientSpecifiers() {
+		_, _ = io.WriteString(h, "pkg\x00"+spec+"\x00"+piAmbientPackages[piCanonicalSpecifier(spec)]+"\x00")
+	}
+	stubs := make([]string, 0, len(piValueStubs))
+	for name := range piValueStubs {
+		stubs = append(stubs, name)
+	}
+	sort.Strings(stubs)
+	for _, name := range stubs {
+		_, _ = io.WriteString(h, "stub\x00"+name+"\x00"+piValueStubs[name]+"\x00")
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // piWriteValueStubs emits the value exports for one ambient module. It is the

@@ -155,6 +155,12 @@ func (b *Builder) BuildContext(ctx context.Context, name, srcDir string) (*Build
 				return nil, fmt.Errorf("hash staged %s SDK: %w", buildType, err)
 			}
 		}
+		// ts2go synthesizes ambient Pi stubs inside buildTs2go, after this key is
+		// computed. Fold in a fingerprint of that shim surface so a builder change
+		// that alters the shims invalidates the published binary.
+		if buildType == "ts2go" {
+			hash = hashWithTs2goShims(hash)
+		}
 
 		// A Piglet Binary may embed a prebuilt binary for this source-mode extension.
 		// Consulting the resolver here (before any compile) lets a toolchain-less
@@ -732,6 +738,16 @@ func hashWithStagedSDK(baseHash, sdkDir, buildType string) (string, error) {
 	_, _ = io.WriteString(h, "\x00staged-sdk\x00"+buildType+"\x00")
 	_, _ = io.WriteString(h, digest)
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// hashWithTs2goShims folds the Pi shim-generation fingerprint into baseHash.
+// The ts2go builder synthesizes ambient Pi stubs after the source hash is taken,
+// so this keeps the cache key tracking the shim output the compiler consumes.
+func hashWithTs2goShims(baseHash string) string {
+	h := sha256.New()
+	_, _ = io.WriteString(h, baseHash)
+	_, _ = io.WriteString(h, "\x00ts2go-shims\x00"+ts2goShimFingerprint())
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // sdkSourceExts names the files that define an SDK of buildType.
