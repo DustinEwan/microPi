@@ -941,6 +941,14 @@ func rewritePiNodeImports(source string, aliases map[string]string) string {
 		local := piRelativeSpecifier(piNodeModules[spec])
 		var out strings.Builder
 		for _, member := range piNodeMembers[spec] {
+			// Only emit an import for a member the source actually references. The
+			// member list is the full supported surface, and a blanket import of every
+			// member both bloats the stub and collides with TypeScript keywords: a
+			// member named "type" would render `import { type as os_type }`, which
+			// tsgo parses as a type modifier and rejects.
+			if !strings.Contains(source, match[1]+"_"+member) {
+				continue
+			}
 			fmt.Fprintf(&out, "import { %s as %s_%s } from \"%s\";\n", member, match[1], member, local)
 		}
 		return out.String()
@@ -1028,6 +1036,11 @@ func rewritePiImports(source string, aliases map[string]string, types, values, s
 			}
 			var out strings.Builder
 			for _, member := range piNodeMembers[spec] {
+				// Only emit an import for a member the source actually references; a
+				// member named "type" would otherwise render a malformed `import { type as … }`.
+				if !strings.Contains(source, binding+"_"+member) {
+					continue
+				}
 				fmt.Fprintf(&out, "import { %s as %s_%s } from \"%s\";\n", member, binding, member, piRelativeSpecifier(target))
 			}
 			return out.String()
