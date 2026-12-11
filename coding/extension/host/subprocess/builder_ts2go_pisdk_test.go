@@ -40,7 +40,7 @@ func ts2goPiCorpusEntries(t *testing.T) []corpusEntry {
 	var entries []corpusEntry
 	top, err := os.ReadDir(root)
 	if err != nil {
-		t.Fatal(err)
+		t.Skipf("pi-dist corpus not present under %s (fresh checkout or CI); regenerate it with: make vendor-pi-dist && make node-runtime", root)
 	}
 	for _, info := range top {
 		name := info.Name()
@@ -56,7 +56,7 @@ func ts2goPiCorpusEntries(t *testing.T) []corpusEntry {
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].name < entries[j].name })
 	if len(entries) == 0 {
-		t.Fatal("no corpus entries found under", root)
+		t.Skipf("no corpus entries found under %s; regenerate the vendored pi-dist with: make vendor-pi-dist && make node-runtime", root)
 	}
 	return entries
 }
@@ -327,13 +327,15 @@ func TestTs2goPiSDKShimCorpus(t *testing.T) {
 	if testing.Short() {
 		t.Skip("corpus compilation is slow; run without -short")
 	}
+	// Read the corpus first so a checkout without the vendored pi-dist skips
+	// before the slow toolchain extraction.
+	entries := ts2goPiCorpusEntries(t)
 	cacheRoot := t.TempDir()
 	ts2go, err := embeddedTs2goToolchain(cacheRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	compilerEnv := ts2goCompilerEnvironment(ts2go)
-	entries := ts2goPiCorpusEntries(t)
 
 	var regressions, improvements, sharedFailures []string
 	for _, entry := range entries {
