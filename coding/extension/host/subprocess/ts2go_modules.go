@@ -27,6 +27,17 @@ var ts2goModulesArchive = func() []byte {
 	return data
 }()
 
+// ts2goModulesDigest is the SHA-256 (hex) of the embedded ts2go modules
+// archive. Generated extensions compile against the lib/ts2go sources
+// extracted from this archive, so the archive is part of the extension-binary
+// cache key: a zip change invalidates cached binaries instead of serving a
+// stale one. Computed once from the embedded bytes (deterministic, cheap);
+// a var so tests can prove the cache key responds to an archive change.
+var ts2goModulesDigest = func() string {
+	sum := sha256.Sum256(ts2goModulesArchive)
+	return hex.EncodeToString(sum[:])
+}()
+
 // ts2goModuleRoots extracts the embedded modules into cacheRoot and returns
 // the roots of the pig, SDK and ts2go modules in that order. The directory is
 // content-addressed, so a binary built from different sources never reuses a

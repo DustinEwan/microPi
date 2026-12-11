@@ -8,6 +8,8 @@ package subprocess
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -261,6 +263,33 @@ func TestRewritePiSDKNodeImportsKeepsUnknownSpecifiers(t *testing.T) {
 	got := rewritePiSDKNodeImports(source)
 	if strings.Contains(got, "import * as") || !strings.Contains(got, "cp_execSync") {
 		t.Errorf("node:child_process namespace import not flattened: %q", got)
+	}
+}
+
+// TestHashWithTs2goShimsFoldsModulesDigest pins that the ts2go modules
+// archive digest is part of the extension-binary cache key: the key is
+// deterministic, equals the fold of base hash + shim fingerprint + archive
+// digest, and moves when the archive digest changes (a zip regen must not
+// serve stale cached binaries).
+func TestHashWithTs2goShimsFoldsModulesDigest(t *testing.T) {
+	base := "base-hash"
+	first := hashWithTs2goShims(base)
+	if second := hashWithTs2goShims(base); second != first {
+		t.Fatalf("hashWithTs2goShims is not deterministic: %q vs %q", first, second)
+	}
+	h := sha256.New()
+	_, _ = io.WriteString(h, base)
+	_, _ = io.WriteString(h, "\x00ts2go-shims\x00"+ts2goShimFingerprint())
+	_, _ = io.WriteString(h, "\x00ts2go-modules\x00"+ts2goModulesDigest)
+	if want := hex.EncodeToString(h.Sum(nil)); first != want {
+		t.Errorf("cache key does not fold the ts2go modules digest: got %q, want %q", first, want)
+	}
+	// Simulate a zip change: the key must move with the digest.
+	saved := ts2goModulesDigest
+	ts2goModulesDigest = strings.Repeat("0", 64)
+	t.Cleanup(func() { ts2goModulesDigest = saved })
+	if changed := hashWithTs2goShims(base); changed == first {
+		t.Error("cache key did not change when the ts2go modules digest changed")
 	}
 }
 
