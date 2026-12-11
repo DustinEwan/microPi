@@ -128,12 +128,15 @@ specifiers resolve as .ts), `writePiTsConfig`, and a shim-specific wrapper
 and the dispatch entry points from the shim's `pi_coding_agent.ts` instead of
 calling the host ABI directly. Node namespace imports (`import * as fs`) are
 flattened by `rewritePiSDKNodeImports` because the compiler rejects them
-outright (TSG1001); the named imports it emits target the original specifier,
-which `moduleAliases` resolves to the shim module.
+outright (TSG1001); bare specifiers normalize to their `node:` form and the
+named imports it emits target that resolved specifier, which `moduleAliases`
+resolves to the shim module.
 
 The cache key folds in the pipeline selection and a digest of the shim
 sources + host declarations (`pisdkShimFingerprint` in
-`ts2goShimFingerprint`), so a shim change or a pipeline switch invalidates
+`ts2goShimFingerprint`) plus the sha256 of the embedded `ts2go_modules.zip`
+(`ts2goModulesDigest` in `hashWithTs2goShims`), so a shim change, a modules
+archive change, or a pipeline switch invalidates
 cached extension binaries.
 
 Passes that die with the shim (T15):
@@ -149,12 +152,26 @@ Passes that die with the shim (T15):
   sources.
 - `piHostDeclarationsFrom` — replaced by `pisdk.HostDeclarations()`.
 
-Passes that stay (ts2go language gaps, not SDK-specific): `lowerPiToolMethods`,
-`lowerPiDestructuringArrows`, `lowerPiPerformanceCalls`,
-`lowerPiUiCustomGenerics`, `lowerPiErrors`, `lowerPiBuffer`,
-`lowerPiSpread`, `lowerPiObjectMethods`, `rewritePiSetConstruction`. These
-lower syntax the ts2go compiler cannot compile in extensions that use them;
-they belong to the compiler backlog, not the SDK shim.
+Passes the shim path applies today (the complete list, in order): the global
+preamble (`piSDKGlobalPreamble`: `process`/`performance` declarations and the
+`__PiError` class), `piLocalJSToTS` (local .js specifiers resolve as .ts),
+`rewritePiSDKNodeImports` (Node namespace-import flattening, bare and
+`node:` specifiers), `rewritePiErrors`, `rewritePiUICustomGenerics`, and
+`rewritePiDefaultExport` on the entry, plus the shim-specific wrappers
+(`piSDKAPIWrapper` and `writePiTsConfig`).
+
+Passes NOT yet replicated in the shim: the regex path applies roughly ten
+more passes that `synthesizePiSDKBridge` does not —
+`rewritePiToolMethods`, `piRewriteDestructuredArrow`, `rewritePiPerformance`,
+`rewritePiBufferCalls`, `rewritePiNamespaceBindings`,
+`rewritePiTUIConstruction`, `rewritePiSDKSubclasses`,
+`rewritePiSpreadProperties`, `piRewriteThemeCalls`, and
+`rewritePiSetConstruction`/`rewritePiConstructors`/`rewritePiSuperCalls`.
+An extension using any of those syntax shapes can compile through the regex
+pipeline and fail through the shim path; the shim is not yet at parity.
+Replicating (or retiring) them is tracked for the T5/T6 follow-up, not done
+here. There is no `lowerPi*` pass family in the codebase; the lowering work
+lives in the passes named above.
 
 Known ts2go constraint, resolved in full T12: ts2go treats imported value
 names that collide with ambient namespace names (`Type`) as namespaces and
