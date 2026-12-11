@@ -7,27 +7,21 @@ This document is the contract the T13 implement works against.
 
 ## Problem
 
-Today `upi install` compiles a TypeScript Pi extension through
-`synthesizePiAPIBridge`
-(`coding/extension/host/subprocess/builder_ts2go_pi.go`), which rewrites the
-staged sources with a pipeline of regex passes:
+Until T6, `upi install` compiled a TypeScript Pi extension through
+`synthesizePiAPIBridge`, which rewrote the staged sources with a pipeline of
+regex passes: `rewritePiNodeImports` / `rewritePiImports` turned every
+`@mariozechner/pi-*` and `node:*` import into a synthesized
+`@earendil-works/pi-*` stub module (one file per import, imported names
+collected from the extension's import statements), a family of patching passes
+fixed the rewritten sources for ts2go language gaps, and
+`writePiAmbientModules` / `writePiNodeModules` materialized the stubs and the
+`__pi_*.ts` shims into the staged work dir.
 
-- `rewritePiNodeImports` / `rewritePiImports` rewrite every
-  `@mariozechner/pi-*` and `node:*` import to a synthesized
-  `@earendil-works/pi-*` stub module, one file per import, with the imported
-  names collected from the extension's import statements.
-- `splitPiInlineTypeImports`, `rewritePiNamespaceBindings`,
-  `rewritePiSDKSubclasses`, `rewritePiTUIConstruction`,
-  `rewritePiSetConstruction`, `piRewriteThemeCalls`,
-  `piFixStubSpecifiers` patch the rewritten sources for ts2go language gaps
-  (ambient namespace names, imported-class construction, subclassing).
-- `writePiAmbientModules` / `writePiNodeModules` materialize the stubs and
-  the `__pi_*.ts` shims into the staged work dir.
-
-This is fragile: the stub shape depends on what the regex saw in the
-extension's import lines, every new SDK surface needs a new regex, and the
-host ABI contract (`hostDeclarations`) is extracted by scanning the
-synthesized text.
+That was fragile: the stub shape depended on what the regex saw in the
+extension's import lines, every new SDK surface needed a new regex, and the
+host ABI contract (`hostDeclarations`) was extracted by scanning the
+synthesized text. T6 deleted the pipeline; the sections below describe the
+shim path that replaced it.
 
 ## Goal
 
@@ -67,7 +61,7 @@ sibling of `lib/ts2goext` (the host ABI implementation). It imports nothing
 from the builder packages, so it can be wired in without a dependency
 cycle.
 
-Go surface (all scaffold, verified by `shim_test.go`):
+Go surface (verified by `shim_test.go`):
 
 - `PiModules`, `LegacyScopes`, `NodeModules` — specifier tables.
 - `ModuleAliases()` — the full `moduleAliases` fragment for ts2go.json:
@@ -79,8 +73,10 @@ Go surface (all scaffold, verified by `shim_test.go`):
   `callbackOwner: "caller"` for declarations that take a callback. The shim
   sources are the single source of the ABI contract; the builder no longer
   scans synthesized text.
-- `ConfigFragment()` — the ts2go.json fragment a builder merges once T15
-  deletes the regex synthesis.
+- `ConfigFragment()` — the ts2go.json fragment the builder's config mirrors.
+  The builder assembles the fragment itself (it rewrites the alias targets to
+  the staged paths), so `ConfigFragment` is the reference shape the tests
+  assert against rather than a call the builder makes.
 
 ## Surface mapping: pi SDK onto the `__ts2goHost_*` ABI
 
@@ -139,7 +135,7 @@ sources + host declarations (`pisdkShimFingerprint` in
 archive change, or a pipeline switch invalidates
 cached extension binaries.
 
-Passes that die with the shim (T15):
+Passes T6 deleted:
 
 - `rewritePiNodeImports`, `rewritePiImports` — specifiers resolve through
   `moduleAliases`; import lines stay untouched.
@@ -148,8 +144,8 @@ Passes that die with the shim (T15):
   `piFixStubSpecifiers` — the shim modules are authored to satisfy ts2go's
   constraints directly (factories instead of imported-class construction,
   no subclassing of imported classes), so no source patching is needed.
-- `writePiAmbientModules`, `writePiNodeModules` — replaced by the embedded
-  sources.
+- `writePiAmbientModules`, `writePiNodeModules`, `piWriteValueStubs`,
+  `piGeneratedStubFiles` — replaced by the embedded shim sources.
 - `piHostDeclarationsFrom` — replaced by `pisdk.HostDeclarations()`.
 
 Passes the shim path applies today (the complete list, in order): the global
@@ -160,18 +156,16 @@ preamble (`piSDKGlobalPreamble`: `process`/`performance` declarations and the
 `rewritePiDefaultExport` on the entry, plus the shim-specific wrappers
 (`piSDKAPIWrapper` and `writePiTsConfig`).
 
-Passes NOT yet replicated in the shim: the regex path applies roughly ten
-more passes that `synthesizePiSDKBridge` does not —
+Syntax the deleted passes used to patch is no longer patched. T6 removed
 `rewritePiToolMethods`, `piRewriteDestructuredArrow`, `rewritePiPerformance`,
-`rewritePiBufferCalls`, `rewritePiNamespaceBindings`,
-`rewritePiTUIConstruction`, `rewritePiSDKSubclasses`,
-`rewritePiSpreadProperties`, `piRewriteThemeCalls`, and
-`rewritePiSetConstruction`/`rewritePiConstructors`/`rewritePiSuperCalls`.
-An extension using any of those syntax shapes can compile through the regex
-pipeline and fail through the shim path; the shim is not yet at parity.
-Replicating (or retiring) them is tracked for the T5/T6 follow-up, not done
-here. There is no `lowerPi*` pass family in the codebase; the lowering work
-lives in the passes named above.
+`rewritePiBufferCalls`, `rewritePiSpreadProperties`, `piRewriteThemeCalls` and
+the class-shape passes (`rewritePiNamespaceBindings`,
+`rewritePiSDKSubclasses`, `rewritePiConstructors`, `rewritePiSuperCalls`,
+`rewritePiSetConstruction`) without a shim-side replacement, so an extension
+that needs one of those rewrites now stops with a ts2go compile error instead
+of a rewritten source. That is a deliberate failure mode (loud, not silently
+mis-compiled), and it is why the four lowering passes above were kept rather
+than deleted with the rest: they are the rewrites the corpus still needs.
 
 Known ts2go constraint, resolved in full T12: ts2go treats imported value
 names that collide with ambient namespace names (`Type`) as namespaces and
@@ -194,8 +188,10 @@ T12 (full): DONE. T15 (regex-pipeline removal): DONE (T6).
    `moduleAliases`.
 2. The `Type`/ambient-namespace constraint is resolved (see the constraint
    section above); no microPi compiler change was needed.
-3. The real type declarations land with T13; the shims export any-typed
-   aliases and port the regex pipeline's value stubs in the meantime.
+3. The real type declarations land with T13; until then the shims export
+   any-typed aliases plus whatever values the shim modules themselves define.
+   The regex pipeline's derived value stubs (`piWriteValueStubs`) are gone, so
+   a member the shim does not export is a compile error.
 4. Conformance: `TestTs2goPiSDKShimCorpus` compiles every Pi example corpus
    entry through the shim path (the regex pipeline it once diffed against was
    removed in T6); a compile failure fails the test.
@@ -216,15 +212,15 @@ T13 (extend the ABI surface per `test/parity/sdk-exports.toml`):
 - `make sdk-surface-drift` stays the gate: every shim export must correspond
   to a ledger row.
 
-T15 (delete the regex passes):
+T15 (delete the regex passes): DONE, as T6.
 
-1. Land T12 wiring; the regex pipeline becomes dead code behind a flag or
-   simply unused.
-2. Delete the passes listed above from `builder_ts2go_pi.go` and their
-   tests; keep the syntax-lowering passes until the compiler backlog closes
-   them.
-3. `piHostDeclarationsFrom` is replaced by `pisdk.HostDeclarations()`; the
-   builder calls the pisdk package instead of scanning synthesized text.
+1. The wiring landed with T12.
+2. The passes listed above were deleted from `builder_ts2go_pi.go` together
+   with their tests; the four lowering passes were kept.
+3. `piHostDeclarationsFrom` is gone; the builder calls
+   `pisdk.HostDeclarations()`.
+4. The `TS2GO_PI_SDK_SHIM` gate and `ts2goPiSDKShimEnabled` were deleted with
+   the pipeline, so there is no flag left that selects the regex path.
 
 ## Risks
 
@@ -239,3 +235,10 @@ T15 (delete the regex passes):
 - Extensions that import SDK members by side effect only (type imports) must
   keep resolving; the alias map covers specifiers, not member names, so this
   holds by construction.
+- Stale comment left on purpose: `lib/ts2goext/pisdk/shim.go` still describes
+  its declaration pattern as "the same shape the builder's
+  `piHostDeclarationsFrom` scans for", and that function is gone. The whole
+  `lib/ts2goext` tree is packed into `ts2go_modules.zip`, which
+  `ts2gomodules_drift_test.go` compares against disk, so fixing the comment
+  there means regenerating the archive. T6 kept the archive byte-identical
+  instead; the comment rides along with the next archive rebuild.
