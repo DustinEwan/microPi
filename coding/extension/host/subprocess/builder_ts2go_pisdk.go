@@ -1,23 +1,27 @@
 package subprocess
 
 // The pisdk shim path (T12): wires the embedded pi SDK shim modules from
-// lib/ts2goext/pisdk into the ts2go build through moduleAliases instead of
-// synthesizing per-import stub files with the regex pipeline. The regex
-// pipeline in builder_ts2go_pi.go stays the default until T6 deletes it;
-// TS2GO_PI_SDK_SHIM selects the shim path.
+// lib/ts2goext/pisdk into the ts2go build through moduleAliases. T6 removed
+// the regex stub-synthesis pipeline from builder_ts2go_pi.go, so this is the
+// only ts2go bridge path; host contracts come from pisdk.HostDeclarations()
+// and the shim modules satisfy the compiler constraints directly (factories
+// instead of constructing imported classes, no subclassing of imported
+// classes).
 //
-// What the shim path keeps from the regex pipeline:
+// What the shim path keeps from the shared lowering passes:
 //   - rewritePiDefaultExport (default-exported factory -> __pi_extension)
 //   - piLocalJSToTS (local .js specifiers resolve as .ts)
 //   - rewritePiErrors (new Error(...) -> new __PiError(...); the compiler
 //     only supports `new` on class declarations) and the global preamble
 //     that declares process/performance and defines __PiError
+//   - rewritePiUICustomGenerics (erases type arguments the shim UI.custom
+//     signature would reject)
 //   - namespace-import flattening (rewritePiSDKNodeImports; the compiler
 //     rejects `import * as ns` outright)
 //   - a shim-specific Register/Command/Event wrapper (piSDKAPIWrapper) that
 //     imports the bridge entry points from the shim modules
 //
-// What it drops: the SDK-specifier synthesis passes (rewritePiImports,
+// What is gone: the SDK-specifier synthesis passes (rewritePiImports,
 // writePiAmbientModules, writePiNodeModules, the __pi_*.ts stub files and
 // value stubs). Specifier resolution, the registration surface, and the
 // host-call contract come from pisdk instead.
@@ -134,23 +138,8 @@ func rewritePiSDKNodeImports(source string) string {
 	})
 }
 
-// piSDKShimEnv selects the pisdk shim path for the Pi extension build.
-const piSDKShimEnv = "TS2GO_PI_SDK_SHIM"
-
 // piSDKShimDir is the staged subdirectory holding the embedded shim modules.
 const piSDKShimDir = "_pisdk"
-
-// ts2goPiSDKShimEnabled reports whether TS2GO_PI_SDK_SHIM selects the shim
-// path. Fail-closed: anything other than an explicit truthy value keeps the
-// regex pipeline.
-func ts2goPiSDKShimEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(piSDKShimEnv))) {
-	case "1", "true", "yes", "on":
-		return true
-	default:
-		return false
-	}
-}
 
 // piSDKGlobalPreamble declares the Node globals extensions use without
 // importing them and defines the error class the Error rewrite constructs.

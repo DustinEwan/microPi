@@ -1,10 +1,9 @@
 package subprocess
 
-// T12 corpus conformance: compile every Pi example extension through both the
-// regex pipeline (default) and the pisdk shim path (TS2GO_PI_SDK_SHIM) and
-// diff the outcomes. The shim path must not regress an entry the regex
-// pipeline compiles; entries the regex pipeline fails but the shim compiles
-// are reported as improvements, and shared failures are recorded for T13.
+// T6 corpus conformance: compile every Pi example extension through the ts2go
+// bridge with the embedded pisdk shim surface (stage -> synthesize ->
+// compile). The regex stub pipeline this once diffed against was removed in
+// T6, so the shim path is the only path and a compile failure fails the test.
 
 import (
 	"context"
@@ -135,8 +134,7 @@ func TestSynthesizePiSDKBridgeConfig(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workDir, entry), []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(piSDKShimEnv, "1")
-	if err := synthesizePiAPIBridge(workDir, entry); err != nil {
+	if err := synthesizePiSDKBridge(workDir, entry); err != nil {
 		t.Fatal(err)
 	}
 
@@ -294,16 +292,12 @@ func TestHashWithTs2goShimsFoldsModulesDigest(t *testing.T) {
 }
 
 // runCorpusPipeline stages + synthesizes + compiles one entry through the
-// selected pipeline and reports the compiler outcome.
-func runCorpusPipeline(t *testing.T, cacheRoot, ts2go string, compilerEnv []string, entry corpusEntry, shim bool) corpusOutcome {
+// ts2go+pisdk shim path and reports the compiler outcome.
+func runCorpusPipeline(t *testing.T, cacheRoot, ts2go string, compilerEnv []string, entry corpusEntry) corpusOutcome {
 	t.Helper()
 	workDir := t.TempDir()
 	entryRel := stageCorpusEntry(t, workDir, entry)
-	t.Setenv(piSDKShimEnv, "0")
-	if shim {
-		t.Setenv(piSDKShimEnv, "1")
-	}
-	if err := synthesizePiAPIBridge(workDir, entryRel); err != nil {
+	if err := synthesizePiSDKBridge(workDir, entryRel); err != nil {
 		return corpusOutcome{first: "synthesize: " + err.Error()}
 	}
 	cmd := linkerexec.CommandContext(context.Background(), ts2go,
@@ -337,34 +331,20 @@ func TestTs2goPiSDKShimCorpus(t *testing.T) {
 	}
 	compilerEnv := ts2goCompilerEnvironment(ts2go)
 
-	var regressions, improvements, sharedFailures []string
+	var failures []string
 	for _, entry := range entries {
 		t.Run(entry.name, func(t *testing.T) {
-			regex := runCorpusPipeline(t, cacheRoot, ts2go, compilerEnv, entry, false)
-			shim := runCorpusPipeline(t, cacheRoot, ts2go, compilerEnv, entry, true)
-			switch {
-			case regex.ok && shim.ok:
-				t.Logf("both compile")
-			case regex.ok && !shim.ok:
-				regressions = append(regressions, fmt.Sprintf("%s: regex ok, shim fails: %s", entry.name, shim.first))
-				t.Errorf("shim path regresses %s: %s", entry.name, shim.first)
-			case !regex.ok && shim.ok:
-				improvements = append(improvements, fmt.Sprintf("%s: regex fails (%s), shim compiles", entry.name, regex.first))
-				t.Logf("improvement: %s", improvements[len(improvements)-1])
-			default:
-				sharedFailures = append(sharedFailures, fmt.Sprintf("%s: both fail (regex: %s; shim: %s)", entry.name, regex.first, shim.first))
-				t.Logf("shared failure: %s", sharedFailures[len(sharedFailures)-1])
+			outcome := runCorpusPipeline(t, cacheRoot, ts2go, compilerEnv, entry)
+			if !outcome.ok {
+				failures = append(failures, fmt.Sprintf("%s: %s", entry.name, outcome.first))
+				t.Errorf("ts2go+pisdk build failed: %s", outcome.first)
+				return
 			}
+			t.Logf("compiled through the ts2go+pisdk shim path")
 		})
 	}
-	t.Logf("corpus summary: %d entries, %d regressions, %d improvements, %d shared failures",
-		len(entries), len(regressions), len(improvements), len(sharedFailures))
-	for _, line := range regressions {
-		t.Errorf("regression: %s", line)
-	}
-	if len(sharedFailures) > 0 {
-		// Not fatal for T12 (the regex pipeline's own failures stay T13 work),
-		// but the matrix must stay visible.
-		t.Logf("shared failures recorded for T13:\n%s", strings.Join(sharedFailures, "\n"))
+	t.Logf("corpus summary: %d entries, %d failures", len(entries), len(failures))
+	for _, line := range failures {
+		t.Errorf("failure: %s", line)
 	}
 }

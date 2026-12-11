@@ -56,8 +56,8 @@ func TestTs2goJsEntryToTS(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "index.js")); !os.IsNotExist(err) {
 		t.Fatalf("original .js entry still present after rename")
 	}
-	if err := synthesizePiAPIBridge(dir, target); err != nil {
-		t.Fatalf("synthesizePiAPIBridge over renamed entry: %v", err)
+	if err := synthesizePiSDKBridge(dir, target); err != nil {
+		t.Fatalf("synthesizePiSDKBridge over renamed entry: %v", err)
 	}
 	source, err := os.ReadFile(filepath.Join(dir, target))
 	if err != nil {

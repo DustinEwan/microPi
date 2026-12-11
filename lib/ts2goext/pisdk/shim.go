@@ -176,9 +176,8 @@ func mergeHostDeclarations(decls map[string]any, source string) {
 }
 
 // ConfigFragment returns the ts2go.json fragment the builder merges into its
-// config when the pisdk shim path is selected (TS2GO_PI_SDK_SHIM): the
-// moduleAliases map, the hostDeclarations contract, and the shim include list.
-// The regex pipeline stays the default until T6 deletes it.
+// config for the pisdk shim path: the moduleAliases map, the hostDeclarations
+// contract, and the shim include list.
 func ConfigFragment() map[string]any {
 	return map[string]any{
 		"moduleAliases":    ModuleAliases(),

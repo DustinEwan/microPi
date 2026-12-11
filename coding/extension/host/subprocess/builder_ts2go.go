@@ -132,7 +132,7 @@ func buildTs2go(ctx context.Context, cacheRoot, srcDir, outPath, name string) er
 			}
 			entryRel = renamed
 		}
-		if err := synthesizePiAPIBridge(workDir, filepath.ToSlash(entryRel)); err != nil {
+		if err := synthesizePiSDKBridge(workDir, filepath.ToSlash(entryRel)); err != nil {
 			return err
 		}
 		data, err = os.ReadFile(configPath)

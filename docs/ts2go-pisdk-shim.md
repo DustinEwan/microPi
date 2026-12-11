@@ -1,9 +1,9 @@
 # pi SDK shim module design (T12)
 
-Status: wired. The builder selects the shim path with `TS2GO_PI_SDK_SHIM`
-(`coding/extension/host/subprocess/builder_ts2go_pisdk.go`); the regex pipeline
-stays the default until T6 deletes it. This document is the contract the full
-T12, T13, and T15 implement against.
+Status: wired and sole path. T6 removed the regex stub-synthesis pipeline;
+the shim path (`coding/extension/host/subprocess/builder_ts2go_pisdk.go`) is
+now the only ts2go bridge path and `TS2GO_PI_SDK_SHIM` no longer exists.
+This document is the contract the T13 implement works against.
 
 ## Problem
 
@@ -107,8 +107,8 @@ Pi packages.
 ## Wiring: moduleAliases replaces the regex passes
 
 The shim path is `synthesizePiSDKBridge` in
-`coding/extension/host/subprocess/builder_ts2go_pisdk.go`, selected by
-`TS2GO_PI_SDK_SHIM`. It materializes the embedded shim sources into the staged
+`coding/extension/host/subprocess/builder_ts2go_pisdk.go`; T6 made it the only
+path. It materializes the embedded shim sources into the staged
 work dir under `_pisdk/` and publishes them through `moduleAliases` (targets
 rewritten to the staged paths, since ts2go alias targets must resolve inside
 the project root). `pisdk.ConfigFragment()` is the reference shape:
@@ -187,7 +187,7 @@ toolchain carry that validator fix; the corpus test
 
 ## Migration plan
 
-T12 (full): DONE behind `TS2GO_PI_SDK_SHIM`.
+T12 (full): DONE. T15 (regex-pipeline removal): DONE (T6).
 
 1. `pisdk` config is wired into the ts2go.json the builder produces; the
    embedded shim sources are staged under `_pisdk/` and published through
@@ -197,8 +197,8 @@ T12 (full): DONE behind `TS2GO_PI_SDK_SHIM`.
 3. The real type declarations land with T13; the shims export any-typed
    aliases and port the regex pipeline's value stubs in the meantime.
 4. Conformance: `TestTs2goPiSDKShimCorpus` compiles every Pi example corpus
-   entry through both pipelines and diffs the outcomes; the shim path must not
-   regress an entry the regex pipeline compiles.
+   entry through the shim path (the regex pipeline it once diffed against was
+   removed in T6); a compile failure fails the test.
 
 T13 (extend the ABI surface per `test/parity/sdk-exports.toml`):
 
