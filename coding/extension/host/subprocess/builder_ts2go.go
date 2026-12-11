@@ -13,6 +13,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/internal/linkerexec"
 	"github.com/MichaelKinsy/PiG/internal/toolchain"
+	"golang.org/x/mod/modfile"
 )
 
 // ts2goCompilerVersion invalidates every ts2go cache entry when the generated
@@ -255,20 +256,45 @@ func generatedExports(dir string) ([]string, error) {
 	return names, nil
 }
 
+// ts2goGeneratedXSysVersion is the golang.org/x/sys version the generated
+// ts2go module pins in its go.mod require block.
+//
+// golang.org/x/sys is imported by ts2goext/node_os_stats_darwin.go
+// (//go:build darwin). `go mod tidy` scans all GOOS/GOARCH, so it must resolve
+// x/sys even when building on Linux. The generated module cannot inherit the
+// require from the packaged pig/go.mod (which does not list x/sys), so without
+// an explicit pin tidy reaches for the module proxy and fails offline. Pinning
+// makes resolution deterministic off the local module cache.
+//
+// Keep in sync with the repo's go.mod —
+// TestTs2goModulePinsXSysMatchesRepoGoMod enforces that.
+const ts2goGeneratedXSysVersion = "v0.49.0"
+
+// golang.org/x/text is imported by the internal packages the host ABI closure
+// packages alongside lib/ts2goext (internal/yaml12, internal/jsstring and
+// internal/codingagent/frontmatter reach it through golang.org/x/text/encoding).
+// The same offline-resolution argument as x/sys applies: without an explicit
+// pin tidy reaches for the module proxy.
+//
+// Keep in sync with the repo's go.mod —
+// TestTs2goModulePinsXTextMatchesRepoGoMod enforces that.
+const ts2goGeneratedXTextVersion = "v0.43.0"
+
 func writeTs2goModule(root, outDir, modulePath, hostImport, hostPkg, name string, cfg ts2goConfig, exports []string, ts2goBinary string) error {
-	// The generated go.mod is an ordinary module definition: it requires the
-	// PiG root module, the extension SDK module, and the ts2go runtime module
-	// at published versions, with NO replace directives. The generated module
-	// is built by `go mod tidy` and `go build` in a directory outside the
-	// repository, so a replace to a local path could not resolve there anyway;
-	// the modules come from the module cache/proxy like any other dependency.
-	// The version strings live in ts2go_versions.go, and the module paths are
-	// deliberately followed by a bare %s rather than a version-formatted verb:
-	// automation/ci/modulepins fails any template that spells a release version
-	// next to a module path, so the versions are defined apart from the template
-	// that formats them.
-	goMod := fmt.Sprintf("module %s\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/MichaelKinsy/PiG %s\n\tgithub.com/MichaelKinsy/PiG/extensions/sdk %s\n\tgithub.com/DustinEwan/ts2go %s\n)\n",
-		modulePath, ts2goPiModuleVersion, ts2goSDKVersion, ts2goRuntimeVersion)
+	pigRoot, sdkRoot, ts2goRoot, err := ts2goModuleRoots(filepath.Dir(root))
+	if err != nil {
+		return err
+	}
+	ts2goVersion, err := ts2goModuleVersion()
+	if err != nil {
+		return err
+	}
+	// Replace paths are quoted when needed (AutoQuote): a cache root
+	// containing a space otherwise breaks go.mod parsing ("malformed module
+	// path ... empty path element") and every go command that consumes the
+	// generated module, including the go mod tidy below.
+	goMod := fmt.Sprintf("module %s\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/MichaelKinsy/PiG v0.0.0\n\tgithub.com/MichaelKinsy/PiG/extensions/sdk v0.0.0\n\tgithub.com/DustinEwan/ts2go %s\n\tgolang.org/x/sys %s\n\tgolang.org/x/text %s\n)\n\nreplace github.com/MichaelKinsy/PiG => %s\n\nreplace github.com/MichaelKinsy/PiG/extensions/sdk => %s\n\nreplace github.com/DustinEwan/ts2go => %s\n",
+		modulePath, ts2goVersion, ts2goGeneratedXSysVersion, ts2goGeneratedXTextVersion, modfile.AutoQuote(filepath.ToSlash(pigRoot)), modfile.AutoQuote(filepath.ToSlash(sdkRoot)), modfile.AutoQuote(filepath.ToSlash(ts2goRoot)))
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(goMod), 0o644); err != nil {
 		return err
 	}
@@ -347,6 +373,15 @@ func knownExport(name string, exports []string) bool {
 		}
 	}
 	return false
+}
+
+// ts2goModuleVersion returns the module version the generated go.mod requires
+// for github.com/DustinEwan/ts2go. The module is replaced by a local path, so the
+// version only needs to be a syntactically valid one; reading it from the
+// compiler binary would need the go tool on PATH, which a stripped host does
+// not have.
+func ts2goModuleVersion() (string, error) {
+	return "v0.0.0", nil
 }
 
 // copyDirContents copies a source tree into a temporary build directory.

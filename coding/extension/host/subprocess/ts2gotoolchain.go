@@ -1,6 +1,9 @@
 package subprocess
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+
 	"os"
 	"path/filepath"
 	"sync"
@@ -28,10 +31,8 @@ func embeddedTs2goToolchain(cacheRoot string) (string, error) {
 	if pack == nil {
 		return "", ts2goPackErr
 	}
-	// The cache directory is named by the digest of the TOOLCHAIN archive
-	// itself (pack.digest, computed in openTs2goPack), not of any other
-	// artifact: a Go source or modules bump must not rename this directory.
-	root := filepath.Join(cacheRoot, "ts2go-toolchain-"+pack.digest)
+	sum := sha256.Sum256(ts2goModulesArchive)
+	root := filepath.Join(cacheRoot, "ts2go-toolchain-"+hex.EncodeToString(sum[:8]))
 	compiler, _, _, err := materializePack(pack, root)
 	if err != nil {
 		return "", err

@@ -43,7 +43,7 @@ import (
 
 const toolchainSkipReason = `ts2go checkout not found, so the toolchain drift gate could not run.
 
-Set TS2GO_SOURCE to the ts2go checkout (the same variable the Makefile defines),
+Set TS2GO_SOURCE to the ts2go checkout (the same variable "make ts2go-modules" uses),
 or place the checkout as a sibling of this repository.
 
 A skipped gate is not a passing gate: drift between the embedded zips and the

@@ -2,9 +2,7 @@ package subprocess
 
 import (
 	"archive/zip"
-	"crypto/sha256"
 	"embed"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -52,14 +50,10 @@ func (f fsFileReader) Stat() (fs.FileInfo, error) { return f.info, nil }
 
 // ts2goPack is a read-only ZIP filesystem with directory entries synthesized
 // from path prefixes. The generated archive carries fixed timestamps so builds
-// are stable across checkouts. digest is the first 8 bytes of the SHA-256 of
-// the toolchain archive itself: it names the materialized cache directory, so
-// a toolchain bump gets a fresh directory instead of reusing the one a
-// different artifact (the Go source modules) used to name.
+// are stable across checkouts.
 type ts2goPack struct {
-	files  map[string]*zip.File
-	dirs   map[string][]string
-	digest string
+	files map[string]*zip.File
+	dirs  map[string][]string
 }
 
 func openTs2goPack(source fs.FS) (*ts2goPack, error) {
@@ -70,13 +64,11 @@ func openTs2goPack(source fs.FS) (*ts2goPack, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read embedded ts2go toolchain: %w", err)
 	}
-	sum := sha256.Sum256(data)
-	digest := hex.EncodeToString(sum[:8])
 	zr, err := zip.NewReader(strings.NewReader(string(data)), int64(len(data)))
 	if err != nil {
 		return nil, fmt.Errorf("open embedded ts2go toolchain: %w", err)
 	}
-	pack := &ts2goPack{files: map[string]*zip.File{}, dirs: map[string][]string{".": nil}, digest: digest}
+	pack := &ts2goPack{files: map[string]*zip.File{}, dirs: map[string][]string{".": nil}}
 	seenDirs := map[string]bool{".": true}
 	for _, file := range zr.File {
 		name := strings.TrimPrefix(file.Name, "./")
