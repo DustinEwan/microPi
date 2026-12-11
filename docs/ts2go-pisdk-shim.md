@@ -1,8 +1,9 @@
-# pi SDK shim module design (T12 scaffold)
+# pi SDK shim module design (T12)
 
-Status: scaffold only. Nothing imports `lib/ts2goext/pisdk` yet; wiring lands
-with the full T12 after T5/T15. This document is the contract the full T12,
-T13, and T15 implement against.
+Status: wired. The builder selects the shim path with `TS2GO_PI_SDK_SHIM`
+(`coding/extension/host/subprocess/builder_ts2go_pisdk.go`); the regex pipeline
+stays the default until T6 deletes it. This document is the contract the full
+T12, T13, and T15 implement against.
 
 ## Problem
 
@@ -50,11 +51,15 @@ lib/ts2goext/pisdk/
     pi_tui.ts            shim for @earendil-works/pi-tui
     pi_ai.ts             shim for @earendil-works/pi-ai
     pi_ai_compat.ts      shim for @earendil-works/pi-ai/compat
+    pi_agent_core.ts     shim for @earendil-works/pi-agent-core (type-only)
+    typebox.ts           shim for the "typebox" specifier (Type re-export)
     node_fs.ts           shim for node:fs
     node_fs_promises.ts  shim for node:fs/promises
     node_os.ts           shim for node:os
     node_path.ts         shim for node:path
     node_buffer.ts       shim for node:buffer
+    node_crypto.ts       shim for node:crypto
+    node_child_process.ts shim for node:child_process
 ```
 
 `pisdk` is a package of the root module (`github.com/MichaelKinsy/PiG`),
@@ -101,8 +106,12 @@ Pi packages.
 
 ## Wiring: moduleAliases replaces the regex passes
 
-ts2go resolves bare specifiers through the `moduleAliases` map in
-ts2go.json. The builder's future config fragment is `pisdk.ConfigFragment()`:
+The shim path is `synthesizePiSDKBridge` in
+`coding/extension/host/subprocess/builder_ts2go_pisdk.go`, selected by
+`TS2GO_PI_SDK_SHIM`. It materializes the embedded shim sources into the staged
+work dir under `_pisdk/` and publishes them through `moduleAliases` (targets
+rewritten to the staged paths, since ts2go alias targets must resolve inside
+the project root). `pisdk.ConfigFragment()` is the reference shape:
 
 ```json
 {
@@ -112,10 +121,23 @@ ts2go.json. The builder's future config fragment is `pisdk.ConfigFragment()`:
 }
 ```
 
-The shim files are provided to ts2go from the embedded sources (the builder
-may still materialize them into the staged work dir for ts2go's include
-list; that is a packaging detail, not synthesis — the content is fixed and
-reviewed, not generated from the extension's import lines).
+What the shim path keeps from the regex pipeline: `rewritePiDefaultExport`
+(default-exported factory -> `__pi_extension`), `piLocalJSToTS` (local .js
+specifiers resolve as .ts), `writePiTsConfig`, and a shim-specific wrapper
+(`piSDKAPIWrapper`) whose Register/Command/Event trio imports `__pi_register`
+and the dispatch entry points from the shim's `pi_coding_agent.ts` instead of
+calling the host ABI directly. Node namespace imports (`import * as fs`) are
+flattened by `rewritePiSDKNodeImports` because the compiler rejects them
+outright (TSG1001); bare specifiers normalize to their `node:` form and the
+named imports it emits target that resolved specifier, which `moduleAliases`
+resolves to the shim module.
+
+The cache key folds in the pipeline selection and a digest of the shim
+sources + host declarations (`pisdkShimFingerprint` in
+`ts2goShimFingerprint`) plus the sha256 of the embedded `ts2go_modules.zip`
+(`ts2goModulesDigest` in `hashWithTs2goShims`), so a shim change, a modules
+archive change, or a pipeline switch invalidates
+cached extension binaries.
 
 Passes that die with the shim (T15):
 
@@ -130,30 +152,53 @@ Passes that die with the shim (T15):
   sources.
 - `piHostDeclarationsFrom` — replaced by `pisdk.HostDeclarations()`.
 
-Passes that stay (ts2go language gaps, not SDK-specific): `lowerPiToolMethods`,
-`lowerPiDestructuringArrows`, `lowerPiPerformanceCalls`,
-`lowerPiUiCustomGenerics`, `lowerPiErrors`, `lowerPiBuffer`,
-`lowerPiSpread`, `lowerPiObjectMethods`, `rewritePiSetConstruction`. These
-lower syntax the ts2go compiler cannot compile in extensions that use them;
-they belong to the compiler backlog, not the SDK shim.
+Passes the shim path applies today (the complete list, in order): the global
+preamble (`piSDKGlobalPreamble`: `process`/`performance` declarations and the
+`__PiError` class), `piLocalJSToTS` (local .js specifiers resolve as .ts),
+`rewritePiSDKNodeImports` (Node namespace-import flattening, bare and
+`node:` specifiers), `rewritePiErrors`, `rewritePiUICustomGenerics`, and
+`rewritePiDefaultExport` on the entry, plus the shim-specific wrappers
+(`piSDKAPIWrapper` and `writePiTsConfig`).
 
-Known ts2go constraint to resolve in full T12: ts2go treats imported value
+Passes NOT yet replicated in the shim: the regex path applies roughly ten
+more passes that `synthesizePiSDKBridge` does not —
+`rewritePiToolMethods`, `piRewriteDestructuredArrow`, `rewritePiPerformance`,
+`rewritePiBufferCalls`, `rewritePiNamespaceBindings`,
+`rewritePiTUIConstruction`, `rewritePiSDKSubclasses`,
+`rewritePiSpreadProperties`, `piRewriteThemeCalls`, and
+`rewritePiSetConstruction`/`rewritePiConstructors`/`rewritePiSuperCalls`.
+An extension using any of those syntax shapes can compile through the regex
+pipeline and fail through the shim path; the shim is not yet at parity.
+Replicating (or retiring) them is tracked for the T5/T6 follow-up, not done
+here. There is no `lowerPi*` pass family in the codebase; the lowering work
+lives in the passes named above.
+
+Known ts2go constraint, resolved in full T12: ts2go treats imported value
 names that collide with ambient namespace names (`Type`) as namespaces and
-rejects member calls on the original name — the current rewriter works
-around it by renaming the value import to `__pi_schema`. The shim must
-either export `Type` under a name ts2go accepts or the compiler must learn
-the module export. Tracked as a full-T12 item.
+rejects member calls on the original name. Two pieces resolve it without a
+compiler change in microPi: the sibling ts2go repo landed the validator fix
+(`f5a5d67` "validate: allow member calls on imported-module bindings", which
+adds `Decl.Imported` and skips the TSG3002 gate for member calls on import
+bindings), and the shim exports `Type` as a real value re-exported from
+`typebox.ts`, so `Type.Object(...)` is a member call on an imported binding.
+The microPi-side requirement is that the vendored `lib/ts2go` and the embedded
+toolchain carry that validator fix; the corpus test
+`TestTs2goPiSDKShimCorpus` is the regression gate.
 
 ## Migration plan
 
-T12 (full, after T5/T15):
+T12 (full): DONE behind `TS2GO_PI_SDK_SHIM`.
 
-1. Wire `pisdk.ConfigFragment()` into the ts2go.json the builder produces;
-   provide the embedded shim sources to ts2go.
-2. Resolve the `Type`/ambient-namespace constraint above.
-3. Land the real type declarations from the pinned Pi packages (with T13).
-4. Conformance: compile the existing extension corpus through the shim and
-   diff behavior against the regex pipeline.
+1. `pisdk` config is wired into the ts2go.json the builder produces; the
+   embedded shim sources are staged under `_pisdk/` and published through
+   `moduleAliases`.
+2. The `Type`/ambient-namespace constraint is resolved (see the constraint
+   section above); no microPi compiler change was needed.
+3. The real type declarations land with T13; the shims export any-typed
+   aliases and port the regex pipeline's value stubs in the meantime.
+4. Conformance: `TestTs2goPiSDKShimCorpus` compiles every Pi example corpus
+   entry through both pipelines and diffs the outcomes; the shim path must not
+   regress an entry the regex pipeline compiles.
 
 T13 (extend the ABI surface per `test/parity/sdk-exports.toml`):
 

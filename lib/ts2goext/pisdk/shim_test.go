@@ -83,6 +83,41 @@ func TestHostDeclarationsExtractedWithCallbackOwner(t *testing.T) {
 	}
 }
 
+// TestMergeHostDeclarationsDeterministicDuplicates pins the duplicate
+// handling: byte-identical declarations merge to one entry (deterministic
+// because HostDeclarations iterates the sorted ShimFiles list), and the same
+// name declared with differing content panics instead of silently keeping a
+// map-order-random winner.
+func TestMergeHostDeclarationsDeterministicDuplicates(t *testing.T) {
+	decl := "declare function __ts2goHost_demo(a: string): void;"
+	conflict := "declare function __ts2goHost_demo(a: number): void;"
+
+	decls := map[string]any{}
+	mergeHostDeclarations(decls, decl)
+	mergeHostDeclarations(decls, decl)
+	if len(decls) != 1 {
+		t.Fatalf("identical duplicate produced %d declarations, want 1", len(decls))
+	}
+
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("conflicting duplicate declarations did not panic")
+			}
+		}()
+		mergeHostDeclarations(map[string]any{}, decl+"\n"+conflict+"\n")
+	}()
+}
+
+// TestHostDeclarationsIsConflictFree runs the real merge over the embedded
+// shim sources: HostDeclarations must not panic, so no two shim modules may
+// declare the same __ts2goHost_ name with differing content.
+func TestHostDeclarationsIsConflictFree(t *testing.T) {
+	if decls := HostDeclarations(); len(decls) == 0 {
+		t.Fatal("HostDeclarations returned no declarations")
+	}
+}
+
 func TestConfigFragmentShape(t *testing.T) {
 	fragment := ConfigFragment()
 	if _, ok := fragment["moduleAliases"].(map[string]string); !ok {

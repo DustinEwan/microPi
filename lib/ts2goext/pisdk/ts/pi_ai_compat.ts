@@ -1,31 +1,43 @@
 // pi SDK shim: @earendil-works/pi-ai/compat.
-// Scaffold (T12): static module injected via ts2go moduleAliases. The compat
-// layer keeps published extensions' completeSimple/streamSimple calls working
-// over the host ABI, including the env-scoped API key resolution the current
-// synthesized stub performs.
+// The compat surface re-exports the pi-ai types and values extensions use
+// through the compatibility entry point. streamSimple/completeSimple keep the
+// env-scoped API key resolution implemented in pi_ai.ts (the regex pipeline's
+// piCompleteShim). Provider-specific values without a host ABI stay
+// declared-only until T13.
 
-declare function __ts2goHost_getenv(name: string): string;
-declare function __ts2goHost_modelStream(model: string, request: string, options: string): string;
+export {
+  getModelRegistry,
+  streamSimple,
+  completeSimple,
+  complete,
+  StringEnum,
+  uuidv7,
+  createAssistantMessageEventStream,
+} from "./pi_ai.ts";
+export type {
+  Api,
+  AssistantMessage,
+  AssistantMessageEventStream,
+  Context,
+  ImageContent,
+  Message,
+  Model,
+  OAuthCredentials,
+  OAuthLoginCallbacks,
+  SimpleStreamOptions,
+  StopReason,
+  TextContent,
+  ThinkingContent,
+  ThinkingLevelMap,
+  Tool,
+  ToolCallArgumentsStream,
+  ToolResultMessage,
+  TranscriptContext,
+  UserMessage,
+} from "./pi_ai.ts";
 
-function complete(model: any, request: any, options: any): any {
-  const env = options && options.env ? options.env : {};
-  const get = (name: string): string => {
-    const scoped = env[name];
-    const value = scoped !== undefined && scoped !== null && scoped !== "" ? scoped : __ts2goHost_getenv(name);
-    return value === undefined || value === null ? "" : String(value);
-  };
-  const provider = model.provider && model.provider.id ? model.provider.id : model.provider;
-  const federation = provider === "anthropic" && model.api === "anthropic-messages" &&
-    get("ANTHROPIC_FEDERATION_RULE_ID") !== "" && get("ANTHROPIC_ORGANIZATION_ID") !== "" && get("ANTHROPIC_IDENTITY_TOKEN_FILE") !== "";
-  if (!federation && (!options || (!options.apiKey && !options.headers))) {
-    return { stopReason: "error", errorMessage: "No API key for provider: " + provider };
-  }
-  return JSON.parse(__ts2goHost_modelStream(JSON.stringify(model), JSON.stringify(request), JSON.stringify(options || {})));
-}
-
-export function streamSimple(model: any, request: any, options: any): any {
-  return complete(model, request, options);
-}
-export function completeSimple(model: any, request: any, options: any): any {
-  return complete(model, request, options);
-}
+// Remaining published values without a host ABI yet: declared without a
+// runtime body, mirroring the regex pipeline's `declare const` fallback.
+export declare const anthropicMessagesApi: any;
+export declare const openAIResponsesApi: any;
+export declare const registerApiProvider: any;
