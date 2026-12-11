@@ -292,11 +292,22 @@ func (c *jsEditorComponent) SetAutocompleteProvider(ctx sdk.Context, provider *s
 		throwMsg string
 		threw    bool
 	)
+	// The setter's JS calls pi.ctx.ui.notify, which lowers to ts2goext.Notify and
+	// reads the bridge's active-context global. The host-rebuilt chain arrives on
+	// the autocomplete.sync request path, which does not set that global, so bind
+	// it to this editor's context for the duration of the setter call (and restore).
+	prevCtx, prevSet := currentContext()
+	setActive(ctx)
 	tsgo.TryCatch(func() {
 		tsgo.CallValueOn(setter, c.obj, proxy)
 	}, func(v tsgo.Value) {
 		threw, throwMsg = true, jsErrorMessage(v)
 	})
+	if prevSet {
+		setActive(prevCtx)
+	} else {
+		clearActive()
+	}
 	if threw {
 		return errors.New(throwMsg)
 	}
