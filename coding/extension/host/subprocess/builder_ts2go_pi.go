@@ -180,7 +180,8 @@ type __PiAPI = Pi;
 type __PiContext = Context;
 type CommandOptions = { description: string; getArgumentCompletions?: (prefix: string) => any; handler: (args: string, ctx: Context) => void };
 class __PiError {
-  constructor(message: string) {}
+  message: string;
+  constructor(message: string) { this.message = message; }
 }
 class SessionManager {
   getCwd(): string { return __ts2goHost_cwd(); }
@@ -1529,6 +1530,10 @@ var piValueStubs = map[string]string{
 // output the compiler actually consumes.
 func ts2goShimFingerprint() string {
 	h := sha256.New()
+	// piAPIShim is prepended verbatim to every staged ts2go source, so it is part
+	// of the shim surface the compiler consumes; fold it in so a change to the
+	// bridge (e.g. the __PiError class) invalidates an already-published binary.
+	_, _ = io.WriteString(h, "apishim\x00"+piAPIShim+"\x00")
 	for _, spec := range piAmbientSpecifiers() {
 		_, _ = io.WriteString(h, "pkg\x00"+spec+"\x00"+piAmbientPackages[piCanonicalSpecifier(spec)]+"\x00")
 	}
