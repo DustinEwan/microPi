@@ -134,10 +134,10 @@ resolves to the shim module.
 
 The cache key folds in the pipeline selection and a digest of the shim
 sources + host declarations (`pisdkShimFingerprint` in
-`ts2goShimFingerprint`) plus the sha256 of the embedded `ts2go_modules.zip`
-(`ts2goModulesDigest` in `hashWithTs2goShims`), so a shim change, a modules
-archive change, or a pipeline switch invalidates
-cached extension binaries.
+`ts2goShimFingerprint`) plus the ts2go module versions the generated go.mod
+requires (`ts2goRequireVersions` behind `ts2goShimDigest` in
+`hashWithTs2goShims`), so a shim change, a require-version bump, or a pipeline
+switch invalidates cached extension binaries.
 
 Passes that die with the shim (T15):
 
@@ -181,9 +181,49 @@ compiler change in microPi: the sibling ts2go repo landed the validator fix
 adds `Decl.Imported` and skips the TSG3002 gate for member calls on import
 bindings), and the shim exports `Type` as a real value re-exported from
 `typebox.ts`, so `Type.Object(...)` is a member call on an imported binding.
-The microPi-side requirement is that the vendored `lib/ts2go` and the embedded
-toolchain carry that validator fix; the corpus test
-`TestTs2goPiSDKShimCorpus` is the regression gate.
+The microPi-side requirement is that the tagged ts2go module the repo requires
+carries that validator fix; the corpus test `TestTs2goPiSDKShimCorpus` is the
+regression gate. The vendored runtime mirror and the embedded modules
+archive are gone: the generated extension module now requires the ts2go module
+at a published tag like any other dependency.
+
+The embedded toolchain still ships the ts2go COMPILER in the binary, so a
+binary-only `upi` needs no source checkout to transpile. What it no longer
+ships is the Go MODULES: they resolve from the module cache or proxy. The
+trade-off is honest: extension builds are no longer offline-hermetic. A cold
+`go mod tidy` in the generated module needs the root go.mod graph (~200 go.mod
+fetches), which the old embedded archive plus local-path replaces avoided —
+that archive's stated goal was that "a binary-only upi [is] able to build
+extensions with no source checkout and no module proxy access". A warm module
+cache and a reachable proxy are now part of the contract.
+
+## The ts2go loop
+
+A ts2go change is an ordinary tagged-module update, four steps:
+
+1. Change ts2go in its own repo (github.com/DustinEwan/ts2go) and test there.
+2. Tag and push the ts2go change.
+3. Run `go get github.com/DustinEwan/ts2go@<tag>` here: that is the whole
+   downstream step. The root go.mod require moves to the tag and the dev-only
+   replace directive is deleted.
+4. Bump `ts2goRuntimeVersion` in
+   `coding/extension/host/subprocess/ts2go_versions.go` to the same tag, so
+   the root module and every generated extension module require exactly one
+   ts2go version. `TestTs2goModulePinMatchesRepoGoMod` is the gate that keeps
+   the two in step.
+
+The same loop applies to the PiG root module and the extension SDK module.
+PiG is µPi's own root Go module (this repository, module
+`github.com/MichaelKinsy/PiG`), not an external project; the generated
+extension requires it by version, the same as any dependency. The generated
+go.mod requires them at `v`+`pigversion.PigVersion` tags, with no replaces.
+The consequence is deliberate and must not be a silent surprise:
+extensions built from a dev checkout compile against the RELEASED
+`lib/ts2goext` bridge at that tag, not the checkout's working copy. A bridge
+edit in the checkout has no effect on extension builds until PiG is tagged
+and the version constants move with it. Combined with the loss of
+offline-hermetic builds above, a dev checkout's extension builds now depend on
+published PiG, SDK, and ts2go tags resolving through the module proxy.
 
 ## Migration plan
 
@@ -234,8 +274,19 @@ T15 (delete the regex passes):
   ledger coverage a release gate for `upi install`.
 - ts2go `moduleAliases` semantics (bare-specifier resolution, alias
   precedence over node_modules) must be verified against the pinned ts2go
-  (`github.com/DustinEwan/ts2go`, replaced to `lib/ts2go` in go.mod) before
+  (`github.com/DustinEwan/ts2go`) before
   wiring.
 - Extensions that import SDK members by side effect only (type imports) must
   keep resolving; the alias map covers specifiers, not member names, so this
   holds by construction.
+- KNOWN FOLLOW-UP (cold-cache module resolution): with the replaces gone, the
+  first extension build on a machine whose module cache lacks
+  `github.com/MichaelKinsy/PiG@v<pigversion>` must download that module's zip
+  (tens of MB) before the generated module resolves. On a slow link this
+  exceeds per-build budgets (the spawn-extension build test is killed mid
+  download by its context), and there is no single-shot, content-addressed
+  pre-resolve step for the GENERATED module the way the toolchain archive has
+  one. The fix is structural, not a timeout bump: resolve the generated
+  module's PiG/SDK/ts2go dependencies once into a shared warm cache (or
+  pre-warm the cache in the build image) instead of per-extension-build.
+  Until then, warm the cache before extension builds on cold machines.

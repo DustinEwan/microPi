@@ -741,16 +741,19 @@ func hashWithStagedSDK(baseHash, sdkDir, buildType string) (string, error) {
 }
 
 // hashWithTs2goShims folds the Pi shim-generation fingerprint and the ts2go
-// modules archive digest into baseHash. The ts2go builder synthesizes ambient
-// Pi stubs after the source hash is taken, and generated extensions compile
-// against the lib/ts2go sources extracted from ts2go_modules.zip, so this
-// keeps the cache key tracking the shim output and module set the compiler
-// consumes.
+// module versions the generated extension go.mod requires into baseHash. The
+// ts2go builder synthesizes ambient Pi stubs after the source hash is taken,
+// and generated extensions compile against the ts2go, PiG root, and SDK module
+// versions named in their go.mod, so this keeps the cache key tracking the shim
+// output and the module versions the compile consumes. The versions belong in
+// the key because `go build` reuses whatever the module cache already holds:
+// without them, a ts2go version bump would leave every cached extension binary
+// pinned to the runtime it was first built with.
 func hashWithTs2goShims(baseHash string) string {
 	h := sha256.New()
 	_, _ = io.WriteString(h, baseHash)
 	_, _ = io.WriteString(h, "\x00ts2go-shims\x00"+ts2goShimFingerprint())
-	_, _ = io.WriteString(h, "\x00ts2go-modules\x00"+ts2goModulesDigest)
+	_, _ = io.WriteString(h, "\x00ts2go-modules\x00"+ts2goShimDigest())
 	return hex.EncodeToString(h.Sum(nil))
 }
 
