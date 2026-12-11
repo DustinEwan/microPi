@@ -13,3 +13,17 @@ type EditorSyncError struct {
 func (e *EditorSyncError) Error() string { return e.Err.Error() }
 
 func (e *EditorSyncError) Unwrap() error { return e.Err }
+
+// ErrorStack satisfies [StackError]. A Node subprocess editor throws a real JavaScript
+// error whose stack names the extension file; a ts2go editor has no such stack, so for
+// those the host synthesizes a minimal frame that still identifies the extension that
+// refused and marks the runtime. The underlying error's own stack always wins when present.
+func (e *EditorSyncError) ErrorStack() string {
+	if e.Err == nil {
+		return ""
+	}
+	if s := ErrorStack(e.Err); s != "" {
+		return s
+	}
+	return "Error: " + e.Err.Error() + "\n    at setAutocompleteProvider (" + e.ExtensionPath + ") [ts2go]"
+}
