@@ -202,6 +202,68 @@ func TestSynthesizePiSDKBridgeConfig(t *testing.T) {
 	}
 }
 
+// TestRewritePiSDKNodeImportsBareSpecifiers pins the bare-specifier
+// namespace imports pisdk.NodeModules admits ("fs", "os", "path", "crypto",
+// "child_process"): they normalize to the node: form and flatten through its
+// member table instead of being silently stripped with the binding left
+// undefined.
+func TestRewritePiSDKNodeImportsBareSpecifiers(t *testing.T) {
+	for _, spec := range []string{"fs", "os", "path", "crypto", "child_process"} {
+		if _, ok := pisdk.NodeModules[spec]; !ok {
+			t.Fatalf("bare specifier %q is no longer admitted by pisdk.NodeModules", spec)
+		}
+		members := piNodeMembers["node:"+spec]
+		if len(members) == 0 {
+			t.Fatalf("node:%s has no flattening member table", spec)
+		}
+		member := members[0]
+		source := fmt.Sprintf("import * as ns from %q;\nns.%s();\n", spec, member)
+		got := rewritePiSDKNodeImports(source)
+		if strings.Contains(got, "import * as") {
+			t.Errorf("bare %q namespace import not flattened: %q", spec, got)
+		}
+		if !strings.Contains(got, "ns_"+member) {
+			t.Errorf("bare %q member %q not flattened: %q", spec, member, got)
+		}
+		wantImport := fmt.Sprintf("import { %s as ns_%s } from \"node:%s\";\n", member, member, spec)
+		if !strings.Contains(got, wantImport) {
+			t.Errorf("bare %q missing flattened import %q; got %q", spec, wantImport, got)
+		}
+	}
+}
+
+// TestRewritePiSDKNodeImportsCoverage checks every specifier
+// pisdk.NodeModules admits has flattening coverage: piSDKNodeSpecifier
+// resolves it to a node: form with a piNodeMembers table, so no admitted
+// import can be stripped with the binding left undefined.
+func TestRewritePiSDKNodeImportsCoverage(t *testing.T) {
+	for spec := range pisdk.NodeModules {
+		resolved, ok := piSDKNodeSpecifier(spec)
+		if !ok {
+			t.Errorf("pisdk.NodeModules admits %q but it has no flattening coverage", spec)
+			continue
+		}
+		if len(piNodeMembers[resolved]) == 0 {
+			t.Errorf("resolved specifier %q has an empty member table", resolved)
+		}
+	}
+}
+
+// TestRewritePiSDKNodeImportsKeepsUnknownSpecifiers pins that a namespace
+// import from a non-Node specifier is left untouched (never stripped) and
+// that the node:-prefixed forms still flatten.
+func TestRewritePiSDKNodeImportsKeepsUnknownSpecifiers(t *testing.T) {
+	other := "import * as util from \"some-other-module\";\nutil.thing();\n"
+	if got := rewritePiSDKNodeImports(other); got != other {
+		t.Errorf("unknown specifier import was rewritten:\n%s", got)
+	}
+	source := "import * as cp from \"node:child_process\";\ncp.execSync(\"ls\");\n"
+	got := rewritePiSDKNodeImports(source)
+	if strings.Contains(got, "import * as") || !strings.Contains(got, "cp_execSync") {
+		t.Errorf("node:child_process namespace import not flattened: %q", got)
+	}
+}
+
 // runCorpusPipeline stages + synthesizes + compiles one entry through the
 // selected pipeline and reports the compiler outcome.
 func runCorpusPipeline(t *testing.T, cacheRoot, ts2go string, compilerEnv []string, entry corpusEntry, shim bool) corpusOutcome {

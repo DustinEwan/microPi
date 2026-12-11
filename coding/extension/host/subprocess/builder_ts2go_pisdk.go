@@ -63,23 +63,42 @@ func pisdkShimFingerprint() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// piSDKNodeSpecifier resolves an admitted namespace-import specifier to the
+// node:-prefixed form whose member table (piNodeMembers) drives flattening.
+// pisdk.NodeModules admits bare specifiers ("os", "child_process", ...); they
+// normalize to their node: form so every admitted spec has flattening
+// coverage. A spec without member coverage is rejected here: its import line
+// stays untouched rather than being stripped while the binding goes undefined.
+func piSDKNodeSpecifier(spec string) (string, bool) {
+	if _, ok := pisdk.NodeModules[spec]; !ok {
+		return "", false
+	}
+	if !strings.HasPrefix(spec, "node:") {
+		spec = "node:" + spec
+	}
+	if _, ok := piNodeMembers[spec]; !ok {
+		return "", false
+	}
+	return spec, true
+}
+
 // rewritePiSDKNodeImports flattens Node namespace imports the way the regex
 // pipeline's rewritePiNodeImports does, but emits the named imports against
-// the original specifier (resolved through moduleAliases to the shim module)
-// instead of a relative stub file. The compiler rejects `import * as ns`
-// outright (TSG1001), so every path must flatten before it reaches the
-// compiler.
+// the resolved specifier (the node: form, resolved through moduleAliases to
+// the shim module) instead of a relative stub file. The compiler rejects
+// `import * as ns` outright (TSG1001), so every path must flatten before it
+// reaches the compiler.
 func rewritePiSDKNodeImports(source string) string {
 	for _, match := range piNamespaceImport.FindAllStringSubmatch(source, -1) {
-		spec := strings.Trim(match[2], `"'`)
-		if _, ok := pisdk.NodeModules[spec]; !ok {
+		spec, ok := piSDKNodeSpecifier(strings.Trim(match[2], `"'`))
+		if !ok {
 			continue
 		}
 		binding := match[1]
 		for _, member := range piNodeMembers[spec] {
 			source = strings.ReplaceAll(source, binding+"."+member, binding+"_"+member)
 		}
-		if spec == "node:fs" || spec == "fs" {
+		if spec == "node:fs" {
 			source = strings.ReplaceAll(source, binding+".Dirent", binding+"_Dirent")
 			for _, member := range piNodeMembers["node:fs/promises"] {
 				source = strings.ReplaceAll(source, binding+".promises."+member, binding+"_promises_"+member)
@@ -88,8 +107,8 @@ func rewritePiSDKNodeImports(source string) string {
 	}
 	return piNamespaceImport.ReplaceAllStringFunc(source, func(text string) string {
 		match := piNamespaceImport.FindStringSubmatch(text)
-		spec := strings.Trim(match[2], `"'`)
-		if _, ok := pisdk.NodeModules[spec]; !ok {
+		spec, ok := piSDKNodeSpecifier(strings.Trim(match[2], `"'`))
+		if !ok {
 			return text
 		}
 		var out strings.Builder
@@ -101,10 +120,10 @@ func rewritePiSDKNodeImports(source string) string {
 			}
 			fmt.Fprintf(&out, "import { %s as %s_%s } from \"%s\";\n", member, match[1], member, spec)
 		}
-		if (spec == "node:fs" || spec == "fs") && strings.Contains(source, match[1]+"_Dirent") {
+		if spec == "node:fs" && strings.Contains(source, match[1]+"_Dirent") {
 			fmt.Fprintf(&out, "import { Dirent as %s_Dirent } from \"%s\";\n", match[1], spec)
 		}
-		if spec == "node:fs" || spec == "fs" {
+		if spec == "node:fs" {
 			for _, member := range piNodeMembers["node:fs/promises"] {
 				if strings.Contains(source, match[1]+"_promises_"+member) {
 					fmt.Fprintf(&out, "import { %s as %s_promises_%s } from \"node:fs/promises\";\n", member, match[1], member)
