@@ -100,7 +100,20 @@ declare function __ts2goHost_getApiKeyAndHeaders(model: string): string;
 declare function __ts2goHost_modelRefresh(): string;
 declare function __ts2goHost_modelGetError(): string;
 declare function __ts2goHost_modelGetAvailable(): string;
+declare function __ts2goHost_sendMessage(message: string, options: string): void;
+declare function __ts2goHost_newSession(): void;
+declare function __ts2goHost_registerMarkdownTransformer(handler: any): void;
+declare function __ts2goHost_setEditorComponent(factory: any): void;
+declare function __ts2goHost_addAutocompleteProvider(factory: any): void;
 declare function __ts2goHost_unsupported(method: string): void;
+// The autocomplete provider surface a fixture factory wraps. The class has no
+// runtime use: it declares the member names the validator's method gate
+// accepts, so a call on the untyped current a factory receives passes
+// validation and lowers to a dynamic member call on the bridge's proxy.
+declare class __pi_AutocompleteSurface {
+  getSuggestions(...args: any[]): any;
+  applyCompletion(...args: any[]): any;
+}
 declare const performance: { now(): number };
 declare const process: any;
 class __pi_Schema {
@@ -167,7 +180,8 @@ type __PiAPI = Pi;
 type __PiContext = Context;
 type CommandOptions = { description: string; getArgumentCompletions?: (prefix: string) => any; handler: (args: string, ctx: Context) => void };
 class __PiError {
-  constructor(message: string) {}
+  message: string;
+  constructor(message: string) { this.message = message; }
 }
 class SessionManager {
   getCwd(): string { return __ts2goHost_cwd(); }
@@ -201,8 +215,8 @@ class UI {
   setTheme(theme: string): boolean { return __ts2goHost_setTheme(theme); }
   setFooter(factory: any): void { __ts2goHost_unsupported("setFooter"); }
   setHeader(factory: any): void { __ts2goHost_unsupported("setHeader"); }
-  setEditorComponent(factory: any): void { __ts2goHost_unsupported("setEditorComponent"); }
-  addAutocompleteProvider(provider: any): void { __ts2goHost_unsupported("addAutocompleteProvider"); }
+  setEditorComponent(factory: any): void { __ts2goHost_setEditorComponent(factory); }
+  addAutocompleteProvider(provider: any): void { __ts2goHost_addAutocompleteProvider(provider); }
   editor(title: string, initial?: string): any { __ts2goHost_unsupported("editor"); return undefined; }
   input(title: string, placeholder?: string): any { __ts2goHost_unsupported("input"); return undefined; }
 }
@@ -236,6 +250,7 @@ class Context {
   isIdle(): boolean { return __ts2goHost_isIdle(); }
   shutdown(): void { __ts2goHost_shutdown(); }
   getContextUsage(): any { const raw = __ts2goHost_getContextUsage(); return raw === "" ? undefined : JSON.parse(raw); }
+  async newSession(): Promise<void> { __ts2goHost_newSession(); }
 }
 class Pi {
   async exec(command: string, args: string[]): Promise<any> { return JSON.parse(__ts2goHost_execJSON(command, JSON.stringify(args))); }
@@ -269,6 +284,8 @@ class Pi {
   appendEntry(customType: string, data?: any): void { __ts2goHost_appendEntry(customType, JSON.stringify(data === undefined ? null : data)); }
   setActiveTools(tools: string[]): void { __ts2goHost_setActiveTools(JSON.stringify(tools)); }
   setModel(model: any): boolean { return __ts2goHost_setModel(JSON.stringify(model)); }
+  sendMessage(message: any, options?: any): void { __ts2goHost_sendMessage(JSON.stringify(message === undefined ? null : message), JSON.stringify(options === undefined ? {} : options)); }
+  registerMarkdownTransformer(transformer: (markdown: string, context: any) => string): void { __ts2goHost_registerMarkdownTransformer(transformer); }
   registerFlag(name: string, options: any): void { __ts2goHost_registerFlag(name, JSON.stringify(options === undefined ? {} : options)); }
   registerShortcut(key: any, options: any): void { __ts2goHost_unsupported("registerShortcut"); }
   registerMessageRenderer<T = any>(type: string, renderer: (message: T, options: { expanded: boolean; outputPad: boolean }, theme: any, width?: number) => string[] | undefined): void {
@@ -1518,6 +1535,10 @@ var piValueStubs = map[string]string{
 // output the compiler actually consumes.
 func ts2goShimFingerprint() string {
 	h := sha256.New()
+	// piAPIShim is prepended verbatim to every staged ts2go source, so it is part
+	// of the shim surface the compiler consumes; fold it in so a change to the
+	// bridge (e.g. the __PiError class) invalidates an already-published binary.
+	_, _ = io.WriteString(h, "apishim\x00"+piAPIShim+"\x00")
 	for _, spec := range piAmbientSpecifiers() {
 		_, _ = io.WriteString(h, "pkg\x00"+spec+"\x00"+piAmbientPackages[piCanonicalSpecifier(spec)]+"\x00")
 	}

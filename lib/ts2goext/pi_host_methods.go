@@ -276,7 +276,8 @@ func GetActiveTools() tsgo.Value {
 		}
 		return jsonResult(tools)
 	}
-	return strv("[]")
+	tsgo.Throw(tsgo.Error(notInitializedError))
+	return tsgo.Undefined
 }
 
 // GetCommands implements __ts2goHost_getCommands.
@@ -309,11 +310,23 @@ func SetActiveTools(tools tsgo.Value) tsgo.Value {
 
 // SetModel implements __ts2goHost_setModel.
 func SetModel(model tsgo.Value) tsgo.Value {
-	if c, ok := currentContext(); ok {
-		okSet, _ := c.SetModel(jsonMap(model))
-		return boolv(okSet)
+	c, ok := currentContext()
+	if !ok {
+		tsgo.Throw(tsgo.Error(setModelError))
+		return tsgo.Undefined
 	}
-	return boolv(false)
+	var okSet bool
+	var err error
+	var spec string
+	if e := json.Unmarshal([]byte(txt(model)), &spec); e == nil {
+		okSet, err = c.SetModelNamed(spec)
+	} else {
+		okSet, err = c.SetModel(jsonMap(model))
+	}
+	if err != nil {
+		tsgo.Throw(tsgo.Error(err.Error()))
+	}
+	return boolv(okSet)
 }
 
 // --- ModelRegistry (ctx.modelRegistry.*) ---

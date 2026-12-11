@@ -663,8 +663,8 @@ func TestTs2goBridgeRewritesErrorConstruction(t *testing.T) {
 		t.Fatalf("synthesizePiAPIBridge: %v", err)
 	}
 	staged := readBridgeFile(t, dir, "index.ts")
-	if !strings.Contains(staged, "class __PiError {\n  constructor(message: string) {}\n}") {
-		t.Errorf("shim does not declare a plain local error class:\n%s", staged)
+	if !strings.Contains(staged, "class __PiError {\n  message: string;\n  constructor(message: string) { this.message = message; }\n}") {
+		t.Errorf("shim does not declare a plain local error class that keeps its message:\n%s", staged)
 	}
 	if !strings.Contains(staged, "new __PiError(\"boom\")") {
 		t.Errorf("Error construction was not rewritten:\n%s", staged)

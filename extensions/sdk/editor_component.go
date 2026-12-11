@@ -182,6 +182,9 @@ type editorSession struct {
 	ext       *Extension
 	key       string
 	component EditorComponent
+	// provider is the last host-rebuilt autocomplete chain the component was
+	// handed; a component that never took one leaves it nil.
+	provider *AutocompleteProvider
 	// factory is the factory this session was installed from; getEditorComponent returns it (Pi's runtime keeps the extension's own editorFactory).
 	factory EditorFactory
 
@@ -201,6 +204,31 @@ type editorSession struct {
 	// lastStatus is the working status the component was last told, and statusSent that it was told one.
 	lastStatus *EditorStatus
 	statusSent bool
+}
+
+// EditorAutocompleteSink is an editor component that takes the provider chain
+// the host rebuilds, as Pi's CustomEditor.setAutocompleteProvider does
+// (interactive-mode.ts hands the rebuilt provider to the installed editor).
+// A component without the interface is a plain delegate of the host editor,
+// which already holds the rebuilt chain, and is not called.
+type EditorAutocompleteSink interface {
+	SetAutocompleteProvider(ctx Context, provider *AutocompleteProvider) error
+}
+
+// deliverAutocomplete hands the host-rebuilt chain to the installed component
+// when it takes one. The call is synchronous, as Pi's setupAutocompleteProvider
+// awaits the editor's setter; a component error reaches the caller that rebuilt
+// the chain. The provider outlives the call: the component keeps it, and its
+// host reference is released with the session.
+func (s *editorSession) deliverAutocomplete(ctx Context, provider *AutocompleteProvider) error {
+	sink, ok := s.component.(EditorAutocompleteSink)
+	if !ok {
+		return nil
+	}
+	s.mu.Lock()
+	s.provider = provider
+	s.mu.Unlock()
+	return sink.SetAutocompleteProvider(ctx, provider)
 }
 
 func (s *editorSession) post(task func()) {

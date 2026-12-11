@@ -338,6 +338,40 @@ func TestWriteTs2goModulePinsXSysRequire(t *testing.T) {
 	t.Fatalf("generated go.mod is missing the golang.org/x/sys require:\n%s", data)
 }
 
+func TestWriteTs2goModulePinsXTextRequire(t *testing.T) {
+	// The host ABI closure packages internal/yaml12, internal/jsstring and
+	// internal/codingagent/frontmatter beside lib/ts2goext, and they import
+	// golang.org/x/text/encoding. Without an explicit pin tidy reaches for the
+	// module proxy and fails offline, exactly as for x/sys.
+	base := t.TempDir()
+	cacheRoot := filepath.Join(base, "cache")
+	root := filepath.Join(cacheRoot, "build")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := writeTs2goModule(root, "gen", "example.com/ext/test", defaultTS2GoHostImport, defaultTS2GoHostPackage, "test", ts2goConfig{}, nil, "ts2go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := modfile.Parse("go.mod", data, nil)
+	if err != nil {
+		t.Fatalf("generated go.mod does not parse: %v\n%s", err, data)
+	}
+	for _, req := range file.Require {
+		if req.Mod.Path == "golang.org/x/text" {
+			if req.Mod.Version != ts2goGeneratedXTextVersion {
+				t.Errorf("x/text require = %s, want %s", req.Mod.Version, ts2goGeneratedXTextVersion)
+			}
+			return
+		}
+	}
+	t.Fatalf("generated go.mod is missing the golang.org/x/text require:\n%s", data)
+}
+
 func TestTs2goModulePinsXSysMatchesRepoGoMod(t *testing.T) {
 	// Drift gate: ts2goGeneratedXSysVersion is hardcoded because
 	// writeTs2goModule runs on end-user machines where this repo's go.mod does
@@ -376,4 +410,39 @@ func TestTs2goModulePinsXSysMatchesRepoGoMod(t *testing.T) {
 		}
 	}
 	t.Fatal("repo go.mod does not require golang.org/x/sys; ts2goGeneratedXSysVersion may be stale")
+}
+
+func TestTs2goModulePinsXTextMatchesRepoGoMod(t *testing.T) {
+	// Same drift gate as TestTs2goModulePinsXSysMatchesRepoGoMod for the x/text
+	// pin the host ABI closure needs.
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	dir := filepath.Dir(thisFile)
+	var repoGoMod []byte
+	for {
+		if data, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
+			repoGoMod = data
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("no go.mod found walking up from the test file")
+		}
+		dir = parent
+	}
+	file, err := modfile.Parse("go.mod", repoGoMod, nil)
+	if err != nil {
+		t.Fatalf("repo go.mod does not parse: %v", err)
+	}
+	for _, req := range file.Require {
+		if req.Mod.Path == "golang.org/x/text" {
+			if req.Mod.Version != ts2goGeneratedXTextVersion {
+				t.Fatalf("repo go.mod pins golang.org/x/text %s but ts2goGeneratedXTextVersion = %s; update the constant to match", req.Mod.Version, ts2goGeneratedXTextVersion)
+			}
+			return
+		}
+	}
+	t.Fatal("repo go.mod does not require golang.org/x/text; ts2goGeneratedXTextVersion may be stale")
 }
