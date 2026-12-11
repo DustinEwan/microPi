@@ -15,7 +15,6 @@
 # orphans, divergences).
 
 TS2GO_SOURCE ?= ../ts2go
-TS2GO_MODULES := coding/extension/host/subprocess/ts2go_modules.zip
 
 .DEFAULT_GOAL := help
 # Caches follow XDG_CACHE_HOME; temporary files follow TMPDIR. Sandboxes,
@@ -166,7 +165,7 @@ pig: node-runtime ## Build bin/pig from this checkout, with symbols for profilin
 	@mkdir -p bin
 	CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-X github.com/MichaelKinsy/PiG/coding/cli.Build=$$(git rev-parse --short HEAD 2>/dev/null || echo dev)" -o bin/pig ./cmd/pig
 
-upi: ts2go-modules ## Build static bin/upi from this checkout
+upi: ## Build static bin/upi from this checkout
 	@mkdir -p bin
 	CGO_ENABLED=0 GOEXPERIMENT=jsonv2 GOAMD64=$${GOAMD64:-v3} "$$(go env GOROOT)/bin/go" build -tags pig_strip_node_extensions -buildvcs=false -trimpath -ldflags "-s -w -X github.com/MichaelKinsy/PiG/coding/cli.Build=$$(git rev-parse --short HEAD 2>/dev/null || echo dev)" -o bin/upi ./cmd/upi
 
@@ -184,14 +183,6 @@ vendor-pi-dist-drift: parity-deps ## Fail when the vendored Pi runtime (runtime-
 	@./automation/ci/vendor-pi-dist-drift.sh
 
 .PHONY: node-runtime-drift vendor-pi-dist-drift
-
-ts2go-modules: ## Regenerate the embedded Go modules used to build ts2go extensions
-	go run ./coding/extension/host/subprocess/internal/ts2gomodgen -ts2go $(TS2GO_SOURCE) -out $(TS2GO_MODULES) -lib lib/ts2go
-
-ts2go-modules-drift: ## Fail when the embedded ts2go modules differ from their sources
-	@tmp=$$(mktemp -d) && go run ./coding/extension/host/subprocess/internal/ts2gomodgen -ts2go $(TS2GO_SOURCE) -out $$tmp/modules.zip -lib $$tmp/lib && cmp -s $$tmp/modules.zip $(TS2GO_MODULES) && diff -r -q $$tmp/lib lib/ts2go || { echo "ts2go modules are stale; run make ts2go-modules" >&2; rm -rf $$tmp; exit 1; }; rm -rf $$tmp
-
-.PHONY: ts2go-modules ts2go-modules-drift
 
 
 build: node-runtime ## Compile every package (go build ./...)
@@ -713,7 +704,7 @@ standard-check: ## Verify PiG Standard requires and resolves only fused extensio
 
 ##@ Gates
 
-check-core: startup-proxies build vet lint test test-go-modules lint-rust test-sdk-rs lint-sdk-py test-sdk-py test-sdk-py-311 test-sdk-lisp test-sdk-ts test-term-engines typescript-extension-corpus examples-check test-race test-integration lint-scenarios port-map-drift coverage-drift standard-check go-fix-clean divergence-consistency divergence-quality divergence-guard gui-import-guard divergences-drift node-runtime-drift vendor-pi-dist-drift ts2go-modules-drift autofix-check port-lint any-trap perf-lint race-coverage check-contracts-fast source-hygiene fixture-guard module-pins test-provenance docs-drift bug-ledger-check model-data-check perf-scoreboard-check module-size alloc-baseline-changed ## All deterministic build, lint, unit, race, and drift gates
+check-core: startup-proxies build vet lint test test-go-modules lint-rust test-sdk-rs lint-sdk-py test-sdk-py test-sdk-py-311 test-sdk-lisp test-sdk-ts test-term-engines typescript-extension-corpus examples-check test-race test-integration lint-scenarios port-map-drift coverage-drift standard-check go-fix-clean divergence-consistency divergence-quality divergence-guard gui-import-guard divergences-drift node-runtime-drift vendor-pi-dist-drift autofix-check port-lint any-trap perf-lint race-coverage check-contracts-fast source-hygiene fixture-guard module-pins test-provenance docs-drift bug-ledger-check model-data-check perf-scoreboard-check module-size alloc-baseline-changed ## All deterministic build, lint, unit, race, and drift gates
 
 check: module-publication check-core parity-fast ## Pre-commit gate: published dependencies, check-core and parity-fast
 	@echo

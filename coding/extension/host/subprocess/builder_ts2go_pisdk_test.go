@@ -266,11 +266,11 @@ func TestRewritePiSDKNodeImportsKeepsUnknownSpecifiers(t *testing.T) {
 	}
 }
 
-// TestHashWithTs2goShimsFoldsModulesDigest pins that the ts2go modules
-// archive digest is part of the extension-binary cache key: the key is
-// deterministic, equals the fold of base hash + shim fingerprint + archive
-// digest, and moves when the archive digest changes (a zip regen must not
-// serve stale cached binaries).
+// TestHashWithTs2goShimsFoldsModulesDigest pins that the ts2go module
+// versions the generated go.mod requires are part of the extension-binary
+// cache key: the key is deterministic, equals the fold of base hash + shim
+// fingerprint + required versions, and moves when the versions change (a ts2go
+// or PiG/SDK version bump must not serve stale cached binaries).
 func TestHashWithTs2goShimsFoldsModulesDigest(t *testing.T) {
 	base := "base-hash"
 	first := hashWithTs2goShims(base)
@@ -280,16 +280,16 @@ func TestHashWithTs2goShimsFoldsModulesDigest(t *testing.T) {
 	h := sha256.New()
 	_, _ = io.WriteString(h, base)
 	_, _ = io.WriteString(h, "\x00ts2go-shims\x00"+ts2goShimFingerprint())
-	_, _ = io.WriteString(h, "\x00ts2go-modules\x00"+ts2goModulesDigest)
+	_, _ = io.WriteString(h, "\x00ts2go-modules\x00"+ts2goShimDigest())
 	if want := hex.EncodeToString(h.Sum(nil)); first != want {
-		t.Errorf("cache key does not fold the ts2go modules digest: got %q, want %q", first, want)
+		t.Errorf("cache key does not fold the ts2go require versions: got %q, want %q", first, want)
 	}
-	// Simulate a zip change: the key must move with the digest.
-	saved := ts2goModulesDigest
-	ts2goModulesDigest = strings.Repeat("0", 64)
-	t.Cleanup(func() { ts2goModulesDigest = saved })
+	// Simulate a version bump: the key must move with the versions.
+	saved := ts2goShimDigest
+	ts2goShimDigest = func() string { return strings.Repeat("0", 64) }
+	t.Cleanup(func() { ts2goShimDigest = saved })
 	if changed := hashWithTs2goShims(base); changed == first {
-		t.Error("cache key did not change when the ts2go modules digest changed")
+		t.Error("cache key did not change when the ts2go require versions changed")
 	}
 }
 

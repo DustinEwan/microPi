@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -159,18 +158,13 @@ func TestTs2goStageRootPreservesExistingScopes(t *testing.T) {
 	}
 }
 
-func TestWriteTs2goModuleQuotesReplacePathsWithSpaces(t *testing.T) {
-	// The generated go.mod replaces three modules with local filesystem paths
-	// derived from the cache root. Interpolating those paths unquoted makes the
-	// go.mod unparseable for any cache root containing a space ("malformed
-	// module path ... empty path element"), which fails go mod tidy for real
-	// users whose home or cache directory contains a space.
-	base := t.TempDir()
-	cacheRoot := filepath.Join(base, "cache with spaces")
-	root := filepath.Join(cacheRoot, "build")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+func TestWriteTs2goModuleEmitsNoReplace(t *testing.T) {
+	// The generated go.mod is an ordinary module definition: it requires the
+	// PiG root module, the extension SDK module, and the ts2go runtime module
+	// at published versions and carries NO replace directives. This proves the
+	// template writeTs2goModule emits; `go mod tidy` rewrites the file in place
+	// afterwards, so it does not prove the post-tidy module.
+	root := t.TempDir()
 	err := writeTs2goModule(root, "gen", "example.com/ext/test", defaultTS2GoHostImport, defaultTS2GoHostPackage, "test", ts2goConfig{}, nil, "ts2go")
 	if err != nil {
 		t.Fatal(err)
@@ -179,37 +173,31 @@ func TestWriteTs2goModuleQuotesReplacePathsWithSpaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// modfile is the go.mod parser the go command uses; before the fix the
-	// unquoted space-containing paths failed to parse here.
 	file, err := modfile.Parse("go.mod", data, nil)
 	if err != nil {
 		t.Fatalf("generated go.mod does not parse: %v\n%s", err, data)
 	}
-	pigRoot, sdkRoot, ts2goRoot, err := ts2goModuleRoots(cacheRoot)
-	if err != nil {
-		t.Fatal(err)
+	if len(file.Replace) != 0 {
+		t.Fatalf("generated go.mod carries %d replace directive(s), want none:\n%s", len(file.Replace), data)
 	}
 	want := map[string]string{
-		"github.com/MichaelKinsy/PiG":                filepath.ToSlash(pigRoot),
-		"github.com/MichaelKinsy/PiG/extensions/sdk": filepath.ToSlash(sdkRoot),
-		"github.com/DustinEwan/ts2go":                filepath.ToSlash(ts2goRoot),
+		"github.com/MichaelKinsy/PiG":                ts2goPiModuleVersion,
+		"github.com/MichaelKinsy/PiG/extensions/sdk": ts2goSDKVersion,
+		"github.com/DustinEwan/ts2go":                ts2goRuntimeVersion,
 	}
-	if len(file.Replace) != len(want) {
-		t.Fatalf("replace count = %d, want %d:\n%s", len(file.Replace), len(want), data)
-	}
-	for _, r := range file.Replace {
-		path, ok := want[r.Old.Path]
+	for _, req := range file.Require {
+		version, ok := want[req.Mod.Path]
 		if !ok {
-			t.Errorf("unexpected replace %q in generated go.mod", r.Old.Path)
+			t.Errorf("unexpected require %q in generated go.mod", req.Mod.Path)
 			continue
 		}
-		if r.New.Path != path {
-			t.Errorf("replace %q => %q, want %q", r.Old.Path, r.New.Path, path)
+		if req.Mod.Version != version {
+			t.Errorf("require %q = %s, want %s", req.Mod.Path, req.Mod.Version, version)
 		}
-		delete(want, r.Old.Path)
+		delete(want, req.Mod.Path)
 	}
 	for path := range want {
-		t.Errorf("generated go.mod is missing replace %q:\n%s", path, data)
+		t.Errorf("generated go.mod is missing require %q:\n%s", path, data)
 	}
 }
 
@@ -301,148 +289,4 @@ func TestTs2goDirectoryEntryWithMissingDeclaredEntryFailsStably(t *testing.T) {
 	if strings.Contains(err.Error(), "ts2go-src-") {
 		t.Errorf("error leaks the temporary workDir path: %q", err)
 	}
-}
-
-func TestWriteTs2goModulePinsXSysRequire(t *testing.T) {
-	// T33: the generated module imports ts2goext, whose darwin-only file
-	// (node_os_stats_darwin.go) pulls in golang.org/x/sys. `go mod tidy` scans
-	// all GOOS/GOARCH, so an unpinned x/sys sends tidy to the module proxy and
-	// fails offline. The generated go.mod must carry an explicit require so tidy
-	// resolves x/sys from the local module cache.
-	base := t.TempDir()
-	cacheRoot := filepath.Join(base, "cache")
-	root := filepath.Join(cacheRoot, "build")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	err := writeTs2goModule(root, "gen", "example.com/ext/test", defaultTS2GoHostImport, defaultTS2GoHostPackage, "test", ts2goConfig{}, nil, "ts2go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	file, err := modfile.Parse("go.mod", data, nil)
-	if err != nil {
-		t.Fatalf("generated go.mod does not parse: %v\n%s", err, data)
-	}
-	for _, req := range file.Require {
-		if req.Mod.Path == "golang.org/x/sys" {
-			if req.Mod.Version != ts2goGeneratedXSysVersion {
-				t.Errorf("x/sys require = %s, want %s", req.Mod.Version, ts2goGeneratedXSysVersion)
-			}
-			return
-		}
-	}
-	t.Fatalf("generated go.mod is missing the golang.org/x/sys require:\n%s", data)
-}
-
-func TestWriteTs2goModulePinsXTextRequire(t *testing.T) {
-	// The host ABI closure packages internal/yaml12, internal/jsstring and
-	// internal/codingagent/frontmatter beside lib/ts2goext, and they import
-	// golang.org/x/text/encoding. Without an explicit pin tidy reaches for the
-	// module proxy and fails offline, exactly as for x/sys.
-	base := t.TempDir()
-	cacheRoot := filepath.Join(base, "cache")
-	root := filepath.Join(cacheRoot, "build")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	err := writeTs2goModule(root, "gen", "example.com/ext/test", defaultTS2GoHostImport, defaultTS2GoHostPackage, "test", ts2goConfig{}, nil, "ts2go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	file, err := modfile.Parse("go.mod", data, nil)
-	if err != nil {
-		t.Fatalf("generated go.mod does not parse: %v\n%s", err, data)
-	}
-	for _, req := range file.Require {
-		if req.Mod.Path == "golang.org/x/text" {
-			if req.Mod.Version != ts2goGeneratedXTextVersion {
-				t.Errorf("x/text require = %s, want %s", req.Mod.Version, ts2goGeneratedXTextVersion)
-			}
-			return
-		}
-	}
-	t.Fatalf("generated go.mod is missing the golang.org/x/text require:\n%s", data)
-}
-
-func TestTs2goModulePinsXSysMatchesRepoGoMod(t *testing.T) {
-	// Drift gate: ts2goGeneratedXSysVersion is hardcoded because
-	// writeTs2goModule runs on end-user machines where this repo's go.mod does
-	// not exist. The constant must still track the repo's own golang.org/x/sys
-	// version, or the generated module pins a version the repo no longer uses.
-	// This test runs in-tree, so it reads the repo go.mod and enforces the
-	// match — a genuine gate, not a tautology comparing generated output to the
-	// generator's own stale input.
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	dir := filepath.Dir(thisFile)
-	var repoGoMod []byte
-	for {
-		if data, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
-			repoGoMod = data
-			break
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("no go.mod found walking up from the test file")
-		}
-		dir = parent
-	}
-	file, err := modfile.Parse("go.mod", repoGoMod, nil)
-	if err != nil {
-		t.Fatalf("repo go.mod does not parse: %v", err)
-	}
-	for _, req := range file.Require {
-		if req.Mod.Path == "golang.org/x/sys" {
-			if req.Mod.Version != ts2goGeneratedXSysVersion {
-				t.Fatalf("repo go.mod pins golang.org/x/sys %s but ts2goGeneratedXSysVersion = %s; update the constant to match", req.Mod.Version, ts2goGeneratedXSysVersion)
-			}
-			return
-		}
-	}
-	t.Fatal("repo go.mod does not require golang.org/x/sys; ts2goGeneratedXSysVersion may be stale")
-}
-
-func TestTs2goModulePinsXTextMatchesRepoGoMod(t *testing.T) {
-	// Same drift gate as TestTs2goModulePinsXSysMatchesRepoGoMod for the x/text
-	// pin the host ABI closure needs.
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	dir := filepath.Dir(thisFile)
-	var repoGoMod []byte
-	for {
-		if data, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
-			repoGoMod = data
-			break
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("no go.mod found walking up from the test file")
-		}
-		dir = parent
-	}
-	file, err := modfile.Parse("go.mod", repoGoMod, nil)
-	if err != nil {
-		t.Fatalf("repo go.mod does not parse: %v", err)
-	}
-	for _, req := range file.Require {
-		if req.Mod.Path == "golang.org/x/text" {
-			if req.Mod.Version != ts2goGeneratedXTextVersion {
-				t.Fatalf("repo go.mod pins golang.org/x/text %s but ts2goGeneratedXTextVersion = %s; update the constant to match", req.Mod.Version, ts2goGeneratedXTextVersion)
-			}
-			return
-		}
-	}
-	t.Fatal("repo go.mod does not require golang.org/x/text; ts2goGeneratedXTextVersion may be stale")
 }
