@@ -6,9 +6,21 @@ import (
 	"github.com/DustinEwan/ts2go/runtime/tsgo"
 )
 
+// callbackStore returns the callback map for kind, creating it on first use.
+// Callers must NOT hold s.mu; a caller that already holds it uses
+// callbackStoreLocked instead — Go's mutexes are not reentrant, and the
+// render dispatch that called this under s.mu self-deadlocked, freezing every
+// ts2go message/entry renderer until the host's inactivity lease abandoned
+// the request (measured: handler_stalled, renderer body never ran).
 func callbackStore(s *state, kind string) map[string]tsgo.Value {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return callbackStoreLocked(s, kind)
+}
+
+// callbackStoreLocked is callbackStore's lazy-init core for callers that
+// already hold s.mu.
+func callbackStoreLocked(s *state, kind string) map[string]tsgo.Value {
 	switch kind {
 	case "command":
 		if s.commandCalls == nil {
@@ -20,6 +32,11 @@ func callbackStore(s *state, kind string) map[string]tsgo.Value {
 			s.eventCalls = make(map[string]tsgo.Value)
 		}
 		return s.eventCalls
+	case "shortcut":
+		if s.shortcutCalls == nil {
+			s.shortcutCalls = make(map[string]tsgo.Value)
+		}
+		return s.shortcutCalls
 	case "messageRenderer":
 		if s.messageCalls == nil {
 			s.messageCalls = make(map[string]tsgo.Value)

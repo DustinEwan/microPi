@@ -31,31 +31,54 @@ const notInitializedError = "Extension runtime not initialized. Action methods c
 // SendMessage implements __ts2goHost_sendMessage: inject a custom message the
 // way Pi's pi.sendMessage does. message carries customType, content, display
 // and details; options carries triggerTurn and deliverAs.
+//
+// Content is decoded as json.RawMessage because Pi's message content is a
+// string OR an array of text/image content blocks
+// (sdk.CustomMessage.Content, extensions/sdk/context.go), so a block-content
+// message is delivered the way it is written instead of failing to decode.
 func SendMessage(message, options tsgo.Value) tsgo.Value {
 	c, ok := currentContext()
 	if !ok {
 		tsgo.Throw(tsgo.Error(notInitializedError))
 		return tsgo.Undefined
 	}
+	// A missing message must not decode into a zero struct and silently inject an
+	// empty message: the shim stringifies an absent argument with JSON.stringify,
+	// which yields "null", and "null" unmarshals into a zero struct without
+	// error. The bridge rejects it instead.
+	raw := txt(message)
+	if raw == "" || raw == "null" || raw == "undefined" {
+		tsgo.Throw(tsgo.Error("sendMessage: a message object with customType and content is required"))
+		return tsgo.Undefined
+	}
 	var msg struct {
 		CustomType string          `json:"customType"`
-		Content    string          `json:"content"`
+		Content    json.RawMessage `json:"content"`
 		Display    *bool           `json:"display"`
 		Details    json.RawMessage `json:"details"`
 	}
-	if err := json.Unmarshal([]byte(txt(message)), &msg); err != nil {
+	if err := json.Unmarshal([]byte(raw), &msg); err != nil {
 		tsgo.Throw(tsgo.Error("sendMessage: " + err.Error()))
+		return tsgo.Undefined
+	}
+	if len(msg.Content) == 0 {
+		tsgo.Throw(tsgo.Error("sendMessage: content is required"))
+		return tsgo.Undefined
+	}
+	var content any
+	if err := json.Unmarshal(msg.Content, &content); err != nil {
+		tsgo.Throw(tsgo.Error("sendMessage: content: " + err.Error()))
 		return tsgo.Undefined
 	}
 	display := false
 	if msg.Display != nil {
 		display = *msg.Display
 	}
-	opts := sdk.SendMessageOptions{}
+	var details any
 	if len(msg.Details) > 0 && string(msg.Details) != "null" {
-		var details any
-		if err := json.Unmarshal(msg.Details, &details); err == nil {
-			opts.Details = details
+		if err := json.Unmarshal(msg.Details, &details); err != nil {
+			tsgo.Throw(tsgo.Error("sendMessage: details: " + err.Error()))
+			return tsgo.Undefined
 		}
 	}
 	var o struct {
@@ -68,9 +91,13 @@ func SendMessage(message, options tsgo.Value) tsgo.Value {
 			return tsgo.Undefined
 		}
 	}
-	opts.TriggerTurn = o.TriggerTurn
-	opts.DeliverAs = o.DeliverAs
-	if err := c.SendMessage(msg.CustomType, msg.Content, display, opts); err != nil {
+	opts := sdk.SendMessageOptions{TriggerTurn: o.TriggerTurn, DeliverAs: o.DeliverAs}
+	if err := c.SendCustomMessage(sdk.CustomMessage{
+		CustomType: msg.CustomType,
+		Content:    content,
+		Display:    display,
+		Details:    details,
+	}, opts); err != nil {
 		tsgo.Throw(tsgo.Error(err.Error()))
 	}
 	return tsgo.Undefined

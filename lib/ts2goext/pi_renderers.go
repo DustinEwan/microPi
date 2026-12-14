@@ -14,14 +14,17 @@ package ts2goext
 // stub parses the payload, calls the user renderer, and stores JSON.stringify
 // of the returned lines.
 //
-// Theme is NOT served across the subprocess boundary (the theme object
-// belongs to the drawing process). The stub passes a proxy whose style
-// members throw the named unsupported error, so an extension that styles its
-// output fails loudly instead of rendering silently unstyled.
+// Theme is served through __ts2goHost_themeCall (pi_bridge_theme.go): the
+// proxy members render through the connection's cached palette via
+// sdk.Context.UITheme, so a styled renderer is styled. Render dispatch binds
+// the active context for the duration of the renderer call so the bridge can
+// read it; a member the bridge cannot serve still throws a named error instead
+// of rendering silently unstyled.
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/DustinEwan/ts2go/runtime/tsgo"
 	"github.com/MichaelKinsy/PiG/extensions/sdk"
@@ -35,7 +38,7 @@ func RegisterMessageRenderer(customType, handler tsgo.Value) tsgo.Value {
 		ext := s.ext
 		kind := txt(customType)
 		ext.MessageRenderer(kind, func(ctx sdk.Context, message map[string]any, options sdk.MessageRenderOptions, width int) ([]string, error) {
-			return dispatchRenderer(s, "messageRenderer", kind, message, map[string]any{"expanded": options.Expanded, "outputPad": options.OutputPad}, width)
+			return dispatchRenderer(ctx, s, "messageRenderer", kind, message, map[string]any{"expanded": options.Expanded, "outputPad": options.OutputPad}, width)
 		})
 	}
 	return tsgo.Undefined
@@ -49,7 +52,7 @@ func RegisterEntryRenderer(customType, handler tsgo.Value) tsgo.Value {
 		ext := s.ext
 		kind := txt(customType)
 		ext.EntryRenderer(kind, func(ctx sdk.Context, entry map[string]any, options sdk.EntryRenderOptions, width int) ([]string, error) {
-			return dispatchRenderer(s, "entryRenderer", kind, entry, map[string]any{"expanded": options.Expanded}, width)
+			return dispatchRenderer(ctx, s, "entryRenderer", kind, entry, map[string]any{"expanded": options.Expanded}, width)
 		})
 	}
 	return tsgo.Undefined
@@ -57,7 +60,7 @@ func RegisterEntryRenderer(customType, handler tsgo.Value) tsgo.Value {
 
 // dispatchRenderer stores the render payload, invokes the stored JS callback
 // and parses its JSON result into terminal lines.
-func dispatchRenderer(s *state, kind, customType string, payload any, options map[string]any, width int) ([]string, error) {
+func dispatchRenderer(ctx sdk.Context, s *state, kind, customType string, payload any, options map[string]any, width int) ([]string, error) {
 	payloadJSON, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
@@ -67,7 +70,7 @@ func dispatchRenderer(s *state, kind, customType string, payload any, options ma
 		return nil, err
 	}
 	s.mu.Lock()
-	callback := callbackStore(s, kind)[customType]
+	callback := callbackStoreLocked(s, kind)[customType]
 	s.renderArgs = string(payloadJSON)
 	s.renderOptions = string(optionsJSON)
 	s.renderWidth = width
@@ -76,7 +79,28 @@ func dispatchRenderer(s *state, kind, customType string, payload any, options ma
 	if callback.IsUndefined() {
 		return nil, nil
 	}
-	tsgo.Call(callback)
+	// Theme members inside the renderer body reach sdk.Context.UITheme through
+	// the bridge's active-context global (ThemeCall in pi_bridge_theme.go), and
+	// this dispatch path does not set it, so bind it to this renderer's context
+	// for the duration of the call and restore it after. A JS throw settles into
+	// an error here instead of unwinding through the host's render loop.
+	prevCtx, prevSet := currentContext()
+	setActive(ctx)
+	var threw bool
+	var throwMsg string
+	tsgo.TryCatch(func() {
+		tsgo.Call(callback)
+	}, func(v tsgo.Value) {
+		threw, throwMsg = true, jsErrorMessage(v)
+	})
+	if prevSet {
+		setActive(prevCtx)
+	} else {
+		clearActive()
+	}
+	if threw {
+		return nil, errors.New(throwMsg)
+	}
 	tsgo.RunMicrotasks()
 	tsgo.DrainTimerTurns(-1)
 	s.mu.Lock()

@@ -12,6 +12,8 @@ package ts2goext
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"sync"
 
 	"github.com/DustinEwan/ts2go/runtime/tsgo"
 
@@ -24,6 +26,17 @@ import (
 // settled by draining microtasks and timer turns; a rejection becomes an
 // error. A synchronous throw becomes an error too.
 func callJSSettled(fn tsgo.Value, args ...tsgo.Value) (tsgo.Value, error) {
+	return callJSSettledObserved(fn, nil, args...)
+}
+
+// callJSSettledObserved is callJSSettled with a callback run at every drain
+// turn while a JavaScript callback is still pending. observe runs on the
+// goroutine that owns this runtime, which is the only place a Go caller can act
+// on a pending callback: tsgo has no lock discipline for concurrent entry, so a
+// watcher goroutine mutating JavaScript state would be a data race. The
+// autocomplete bridge uses it to notice that its request was cancelled and to
+// flip the provider's AbortSignal.
+func callJSSettledObserved(fn tsgo.Value, observe func(), args ...tsgo.Value) (tsgo.Value, error) {
 	var (
 		result   tsgo.Value
 		throwMsg string
@@ -61,6 +74,9 @@ func callJSSettled(fn tsgo.Value, args ...tsgo.Value) (tsgo.Value, error) {
 	})
 	tsgo.CallValueOn(thenVal, result, onFulfilled, onRejected)
 	for !settled {
+		if observe != nil {
+			observe()
+		}
 		tsgo.RunMicrotasks()
 		if settled {
 			break
@@ -439,39 +455,252 @@ func parseSuggestions(v tsgo.Value) (*sdk.AutocompleteSuggestions, error) {
 	}
 	if v.Kind() == tsgo.KindArray {
 		out := &sdk.AutocompleteSuggestions{}
-		out.Items = jsToItems(v)
+		items, err := jsToItems(v)
+		if err != nil {
+			return nil, err
+		}
+		out.Items = items
 		return out, nil
 	}
 	if v.Kind() == tsgo.KindObject {
 		out := &sdk.AutocompleteSuggestions{}
-		if items := tsgo.Get(v, tsgo.String("items")); items.Kind() == tsgo.KindArray {
-			out.Items = jsToItems(items)
+		if items := tsgo.Get(v, tsgo.String("items")); !items.IsUndefined() {
+			if items.Kind() != tsgo.KindArray {
+				return nil, fmt.Errorf("js autocomplete suggestions: items must be an array, got %s", jsKindName(items))
+			}
+			parsed, err := jsToItems(items)
+			if err != nil {
+				return nil, err
+			}
+			out.Items = parsed
 		}
-		if prefix := tsgo.Get(v, tsgo.String("prefix")); prefix.Kind() == tsgo.KindString {
+		if prefix := tsgo.Get(v, tsgo.String("prefix")); !prefix.IsUndefined() {
+			if prefix.Kind() != tsgo.KindString {
+				return nil, fmt.Errorf("js autocomplete suggestions: prefix must be a string, got %s", jsKindName(prefix))
+			}
 			out.Prefix = txt(prefix)
 		}
 		return out, nil
 	}
-	return nil, nil
+	return nil, fmt.Errorf("js autocomplete suggestions: expected an array, a {items, prefix} object or null, got %s", jsKindName(v))
 }
 
-func jsToItems(v tsgo.Value) []sdk.AutocompleteItem {
+// jsKindName names a JavaScript value's type for error messages.
+func jsKindName(v tsgo.Value) string {
+	switch v.Kind() {
+	case tsgo.KindUndefined:
+		return "undefined"
+	case tsgo.KindNull:
+		return "null"
+	case tsgo.KindBoolean:
+		return "boolean"
+	case tsgo.KindNumber:
+		return "number"
+	case tsgo.KindString:
+		return "string"
+	case tsgo.KindArray:
+		return "array"
+	case tsgo.KindFunction:
+		return "function"
+	default:
+		return "object"
+	}
+}
+
+// jsToItems converts a JavaScript suggestion array. An item that cannot cross
+// the boundary is an error, not a zero-value item: silently shipping blank
+// suggestions is the failure class this bridge exists to remove.
+func jsToItems(v tsgo.Value) ([]sdk.AutocompleteItem, error) {
 	arr := v.Array()
 	if arr == nil {
-		return nil
+		return nil, nil
 	}
 	items := make([]sdk.AutocompleteItem, 0, arr.Len())
 	for i := 0; i < arr.Len(); i++ {
 		var item sdk.AutocompleteItem
-		if data, err := json.Marshal(jsToAny(arr.Get(i))); err == nil {
-			_ = json.Unmarshal(data, &item)
+		data, err := json.Marshal(jsToAny(arr.Get(i)))
+		if err != nil {
+			return nil, fmt.Errorf("js autocomplete suggestion %d: %w", i, err)
+		}
+		if err := json.Unmarshal(data, &item); err != nil {
+			return nil, fmt.Errorf("js autocomplete suggestion %d: %w", i, err)
 		}
 		items = append(items, item)
 	}
-	return items
+	return items, nil
 }
 
 // --- autocomplete provider ---
+
+// autocompleteRequests is the context of the autocomplete request the bridge is
+// serving right now. A factory captures `current` once, when the host rebuilds
+// the chain, but the host calls the provider it returns once per query, and
+// sdk.Context carries that query's requestID, parent and cancellation
+// (extensions/sdk/context.go). Delegating through the registration-time context
+// would run the provider's host calls under a stale requestID, so the bridge
+// publishes the in-flight context here and `current` reads it at call time.
+type autocompleteRequests struct {
+	mu  sync.Mutex
+	ctx sdk.Context
+}
+
+func newAutocompleteRequests(ctx sdk.Context) *autocompleteRequests {
+	return &autocompleteRequests{ctx: ctx}
+}
+
+// begin publishes ctx as the in-flight request context and returns the function
+// that restores the previous one.
+func (r *autocompleteRequests) begin(ctx sdk.Context) func() {
+	r.mu.Lock()
+	prev := r.ctx
+	r.ctx = ctx
+	r.mu.Unlock()
+	return func() {
+		r.mu.Lock()
+		r.ctx = prev
+		r.mu.Unlock()
+	}
+}
+
+// get returns the context of the request in flight, or the context the factory
+// saw when no request is in flight.
+func (r *autocompleteRequests) get() sdk.Context {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.ctx
+}
+
+// abortSignal is the `signal` member of the options object the node reference
+// hands a provider as the fourth getSuggestions argument
+// (coding/extension/host/subprocess/runtime-node/autocomplete.mjs:108). Node
+// passes a real AbortSignal; the tsgo runtime has neither AbortSignal nor
+// property accessors, so the bridge builds the same members over a Go-owned
+// object:
+//
+//	{ aborted, reason, throwIfAborted(), addEventListener, removeEventListener }
+//
+// The host really does cancel a query: it builds a cancellable context per
+// autocomplete request and cancels it when a newer query supersedes this one
+// (coding/extension/host/subprocess/autocomplete_bridge.go). Cancellation is
+// observed only where the bridge already owns the goroutine that runs
+// JavaScript, that is around the call and at each drain turn inside it, because
+// tsgo has no lock discipline for concurrent entry and a watcher goroutine
+// mutating this object would be a data race. A provider parked inside a single
+// long host call therefore sees `aborted` flip when that call returns.
+type abortSignal struct {
+	obj         tsgo.Value
+	listeners   []tsgo.Value
+	aborted     bool
+	done        <-chan struct{}
+	listenerErr error
+}
+
+// abortListenerKey tags a listener function so removeEventListener can identify
+// it. tsgo exposes no function identity to Go, and the runtime has no property
+// accessors, so the tag is the only faithful way to remove one listener and not
+// another.
+const abortListenerKey = "__ts2goAbortListener"
+
+// newAbortSignal builds the signal object. done is the request's cancellation
+// channel; a nil done (a context that is never cancelled) yields a signal whose
+// aborted stays false, as an AbortController that is never aborted does.
+func newAbortSignal(done <-chan struct{}) *abortSignal {
+	s := &abortSignal{obj: tsgo.NewObject(), done: done}
+	set := func(key string, value tsgo.Value) { tsgo.Set(s.obj, tsgo.String(key), value) }
+	get := func(key string) tsgo.Value { return tsgo.Get(s.obj, tsgo.String(key)) }
+	set("aborted", tsgo.Bool(false))
+	set("reason", tsgo.Undefined)
+	set("throwIfAborted", tsgo.Native(func(args ...tsgo.Value) tsgo.Value {
+		if s.aborted {
+			tsgo.Throw(get("reason"))
+		}
+		return tsgo.Undefined
+	}))
+	set("addEventListener", tsgo.Native(func(args ...tsgo.Value) tsgo.Value {
+		listener := tsgo.Arg(args, 1)
+		if listener.Kind() != tsgo.KindFunction {
+			return tsgo.Undefined
+		}
+		tsgo.Set(listener, tsgo.String(abortListenerKey), tsgo.Number(float64(len(s.listeners))))
+		s.listeners = append(s.listeners, listener)
+		return tsgo.Undefined
+	}))
+	set("removeEventListener", tsgo.Native(func(args ...tsgo.Value) tsgo.Value {
+		listener := tsgo.Arg(args, 1)
+		tag := tsgo.Get(listener, tsgo.String(abortListenerKey))
+		if tag.Kind() != tsgo.KindNumber {
+			return tsgo.Undefined
+		}
+		index := int(num(tag))
+		kept := make([]tsgo.Value, 0, len(s.listeners))
+		for i, existing := range s.listeners {
+			if i != index {
+				kept = append(kept, existing)
+			}
+		}
+		s.listeners = kept
+		return tsgo.Undefined
+	}))
+	return s
+}
+
+// observe returns the drain-turn callback that notices cancellation of the
+// request this signal belongs to. It records the first listener error it sees
+// for the bridge to report.
+func (s *abortSignal) observe() func() {
+	return func() {
+		if s.aborted || s.listenerErr != nil || s.done == nil {
+			return
+		}
+		select {
+		case <-s.done:
+			s.listenerErr = s.fire()
+		default:
+		}
+	}
+}
+
+// fire marks the signal aborted and runs its abort listeners, as
+// AbortController.abort does. A listener that throws is reported to the caller
+// of the JavaScript callback that was running rather than dropped.
+func (s *abortSignal) fire() error {
+	if s.aborted {
+		return nil
+	}
+	s.aborted = true
+	reason := tsgo.Error("This operation was aborted")
+	tsgo.Set(s.obj, tsgo.String("aborted"), tsgo.Bool(true))
+	tsgo.Set(s.obj, tsgo.String("reason"), reason)
+	event := tsgo.NewObject()
+	tsgo.Set(event, tsgo.String("type"), tsgo.String("abort"))
+	tsgo.Set(event, tsgo.String("target"), s.obj)
+	for _, listener := range s.listeners {
+		var throwMsg string
+		threw := false
+		tsgo.TryCatch(func() {
+			tsgo.Call(listener, event)
+		}, func(v tsgo.Value) {
+			threw, throwMsg = true, jsErrorMessage(v)
+		})
+		if threw {
+			return fmt.Errorf("autocomplete abort listener threw: %s", throwMsg)
+		}
+	}
+	return nil
+}
+
+// autocompleteArgs builds the four arguments the node reference passes to
+// provider.getSuggestions (runtime-node/autocomplete.mjs:108). The fourth is an
+// OPTIONS OBJECT carrying `signal` and `force`, never a bare boolean: a provider
+// written to the documented contract reads options.force and options.signal,
+// and pi-dist has no .d.ts files, so TypeScript cannot catch a divergence here
+// and it would surface only at runtime.
+func autocompleteArgs(lines []string, line, col int, signal *abortSignal, force bool) []tsgo.Value {
+	options := tsgo.NewObject()
+	tsgo.Set(options, tsgo.String("signal"), signal.obj)
+	tsgo.Set(options, tsgo.String("force"), tsgo.Bool(force))
+	return []tsgo.Value{stringArray(lines), tsgo.Number(float64(line)), tsgo.Number(float64(col)), options}
+}
 
 // AddAutocompleteProvider implements __ts2goHost_addAutocompleteProvider:
 // register the JavaScript factory in the host's provider chain, as Pi's
@@ -488,13 +717,14 @@ func AddAutocompleteProvider(factory tsgo.Value) tsgo.Value {
 		return tsgo.Undefined
 	}
 	err := c.AddAutocompleteProvider(func(ctx sdk.Context, current *sdk.AutocompleteProvider) (*sdk.AutocompleteProvider, error) {
+		requests := newAutocompleteRequests(ctx)
 		var (
 			source   tsgo.Value
 			throwMsg string
 			threw    bool
 		)
 		tsgo.TryCatch(func() {
-			source = tsgo.Call(factory, autocompleteCurrentProxy(ctx, current))
+			source = tsgo.Call(factory, autocompleteCurrentProxy(requests, current))
 		}, func(v tsgo.Value) {
 			threw, throwMsg = true, jsErrorMessage(v)
 		})
@@ -504,43 +734,7 @@ func AddAutocompleteProvider(factory tsgo.Value) tsgo.Value {
 		if source.Kind() != tsgo.KindObject {
 			return nil, errors.New("autocomplete provider factory returned no object")
 		}
-		out := &sdk.AutocompleteProvider{}
-		if triggers := tsgo.Get(source, tsgo.String("triggerCharacters")); triggers.Kind() == tsgo.KindArray {
-			out.TriggerCharacters = jsToStringSlice(triggers)
-		}
-		out.GetSuggestions = func(_ sdk.Context, lines []string, line, col int, force bool) (*sdk.AutocompleteSuggestions, error) {
-			fn := tsgo.Get(source, tsgo.String("getSuggestions"))
-			if fn.Kind() != tsgo.KindFunction {
-				return nil, errors.New("autocomplete provider has no getSuggestions")
-			}
-			args := []tsgo.Value{stringArray(lines), tsgo.Number(float64(line)), tsgo.Number(float64(col)), tsgo.Bool(force)}
-			result, err := callJSSettled(fn, args...)
-			if err != nil {
-				return nil, err
-			}
-			return parseSuggestions(result)
-		}
-		out.ApplyCompletion = func(_ sdk.Context, lines []string, line, col int, item sdk.AutocompleteItem, prefix string) (sdk.AutocompleteCompletion, error) {
-			fn := tsgo.Get(source, tsgo.String("applyCompletion"))
-			if fn.Kind() != tsgo.KindFunction {
-				return sdk.AutocompleteCompletion{}, errors.New("autocomplete provider has no applyCompletion")
-			}
-			itemJSON, _ := json.Marshal(item)
-			var itemValue tsgo.Value
-			if json.Unmarshal(itemJSON, &itemValue) != nil {
-				itemValue = tsgo.Undefined
-			}
-			result, err := callJSSettled(fn, stringArray(lines), tsgo.Number(float64(line)), tsgo.Number(float64(col)), itemValue, strv(prefix))
-			if err != nil {
-				return sdk.AutocompleteCompletion{}, err
-			}
-			var completion sdk.AutocompleteCompletion
-			if data, merr := json.Marshal(jsToAny(result)); merr == nil {
-				_ = json.Unmarshal(data, &completion)
-			}
-			return completion, nil
-		}
-		return out, nil
+		return jsToAutocompleteProvider(requests, source), nil
 	})
 	if err != nil {
 		tsgo.Throw(tsgo.Error(err.Error()))
@@ -548,14 +742,93 @@ func AddAutocompleteProvider(factory tsgo.Value) tsgo.Value {
 	return tsgo.Undefined
 }
 
+// jsToAutocompleteProvider converts the JavaScript provider object a factory
+// returned into the [sdk.AutocompleteProvider] the host drives. `requests`
+// carries each query's context into the callbacks the provider runs under.
+func jsToAutocompleteProvider(requests *autocompleteRequests, source tsgo.Value) *sdk.AutocompleteProvider {
+	out := &sdk.AutocompleteProvider{}
+	if triggers := tsgo.Get(source, tsgo.String("triggerCharacters")); triggers.Kind() == tsgo.KindArray {
+		out.TriggerCharacters = jsToStringSlice(triggers)
+	}
+	out.GetSuggestions = func(ctx sdk.Context, lines []string, line, col int, force bool) (*sdk.AutocompleteSuggestions, error) {
+		fn := tsgo.Get(source, tsgo.String("getSuggestions"))
+		if fn.Kind() != tsgo.KindFunction {
+			return nil, errors.New("autocomplete provider has no getSuggestions")
+		}
+		restore := requests.begin(ctx)
+		defer restore()
+		signal := newAbortSignal(ctx.Done())
+		result, err := callJSSettledObserved(fn, signal.observe(), autocompleteArgs(lines, line, col, signal, force)...)
+		if err != nil {
+			return nil, err
+		}
+		if signal.listenerErr != nil {
+			return nil, signal.listenerErr
+		}
+		return parseSuggestions(result)
+	}
+	out.ApplyCompletion = func(ctx sdk.Context, lines []string, line, col int, item sdk.AutocompleteItem, prefix string) (sdk.AutocompleteCompletion, error) {
+		fn := tsgo.Get(source, tsgo.String("applyCompletion"))
+		if fn.Kind() != tsgo.KindFunction {
+			return sdk.AutocompleteCompletion{}, errors.New("autocomplete provider has no applyCompletion")
+		}
+		restore := requests.begin(ctx)
+		defer restore()
+		itemJSON, _ := json.Marshal(item)
+		var itemValue tsgo.Value
+		if json.Unmarshal(itemJSON, &itemValue) != nil {
+			itemValue = tsgo.Undefined
+		}
+		result, err := callJSSettled(fn, stringArray(lines), tsgo.Number(float64(line)), tsgo.Number(float64(col)), itemValue, strv(prefix))
+		if err != nil {
+			return sdk.AutocompleteCompletion{}, err
+		}
+		data, merr := json.Marshal(jsToAny(result))
+		if merr != nil {
+			return sdk.AutocompleteCompletion{}, fmt.Errorf("js autocomplete completion: %w", merr)
+		}
+		var completion sdk.AutocompleteCompletion
+		if err := json.Unmarshal(data, &completion); err != nil {
+			return sdk.AutocompleteCompletion{}, fmt.Errorf("js autocomplete completion: %w", err)
+		}
+		return completion, nil
+	}
+	// shouldTriggerFileCompletion is the fourth member of
+	// sdk.AutocompleteProvider (extensions/sdk/autocomplete.go). The host derives
+	// HasFileTrigger from it being non-nil and short-circuits the call when it is
+	// nil, so a provider that drops it would make Tab-forced file completion
+	// unconditional and silent. It is therefore wired only when the JavaScript
+	// provider actually defines it.
+	if trigger := tsgo.Get(source, tsgo.String("shouldTriggerFileCompletion")); trigger.Kind() == tsgo.KindFunction {
+		out.ShouldTriggerFileCompletion = func(ctx sdk.Context, lines []string, line, col int) (bool, error) {
+			restore := requests.begin(ctx)
+			defer restore()
+			result, err := callJSSettled(trigger, stringArray(lines), tsgo.Number(float64(line)), tsgo.Number(float64(col)))
+			if err != nil {
+				return false, err
+			}
+			// Pi's `current.shouldTriggerFileCompletion?.(...) ?? true` reads a
+			// missing answer as "trigger it".
+			if result.IsUndefined() || result.IsNull() {
+				return true, nil
+			}
+			return result.ToBoolean(), nil
+		}
+	}
+	return out
+}
+
 // autocompleteCurrentProxy is the `current` the JavaScript factory receives:
 // its members run the wrapped provider's callbacks, as Pi's wrapper chain
-// delegates to the provider it wraps.
-func autocompleteCurrentProxy(ctx sdk.Context, current *sdk.AutocompleteProvider) tsgo.Value {
+// delegates to the provider it wraps. The factory holds this object for the
+// lifetime of the registration while the host calls it once per query, so the
+// members read the context that is in flight rather than the one the factory
+// ran under.
+func autocompleteCurrentProxy(requests *autocompleteRequests, current *sdk.AutocompleteProvider) tsgo.Value {
 	obj := tsgo.NewObject()
 	tsgo.Set(obj, tsgo.String("getSuggestions"), tsgo.Native(func(args ...tsgo.Value) tsgo.Value {
 		lines, line, col, force := suggestArgs(args)
-		suggestions, err := current.GetSuggestions(ctx, lines, line, col, force)
+		suggestions, err := current.GetSuggestions(requests.get(), lines, line, col, force)
 		if err != nil {
 			tsgo.Throw(tsgo.Error(err.Error()))
 		}
@@ -563,11 +836,26 @@ func autocompleteCurrentProxy(ctx sdk.Context, current *sdk.AutocompleteProvider
 	}))
 	tsgo.Set(obj, tsgo.String("applyCompletion"), tsgo.Native(func(args ...tsgo.Value) tsgo.Value {
 		lines, line, col, item, prefix := completionArgs(args)
-		completion, err := current.ApplyCompletion(ctx, lines, line, col, item, prefix)
+		completion, err := current.ApplyCompletion(requests.get(), lines, line, col, item, prefix)
 		if err != nil {
 			tsgo.Throw(tsgo.Error(err.Error()))
 		}
 		return completionToJS(completion)
 	}))
+	// The node runtime exposes shouldTriggerFileCompletion on `current` only when
+	// the provider it wraps has one (runtime-node/autocomplete.mjs:62-64), so a
+	// delegating provider cannot invent a file trigger the host does not have.
+	if current != nil && current.ShouldTriggerFileCompletion != nil {
+		tsgo.Set(obj, tsgo.String("shouldTriggerFileCompletion"), tsgo.Native(func(args ...tsgo.Value) tsgo.Value {
+			lines := jsToStringSlice(tsgo.Arg(args, 0))
+			line := int(num(tsgo.Arg(args, 1)))
+			col := int(num(tsgo.Arg(args, 2)))
+			triggered, err := current.ShouldTriggerFileCompletion(requests.get(), lines, line, col)
+			if err != nil {
+				tsgo.Throw(tsgo.Error(err.Error()))
+			}
+			return tsgo.Bool(triggered)
+		}))
+	}
 	return obj
 }

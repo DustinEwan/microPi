@@ -17,6 +17,24 @@ declare function __ts2goHost_setStatus(key: string, text: string): void;
 declare function __ts2goHost_confirm(title: string, message: string): boolean;
 declare function __ts2goHost_customTui(): any;
 declare function __ts2goHost_setEditorText(text: string): void;
+// Editor-component and autocomplete-provider bridges (lib/ts2goext/pi_bridge_ui.go).
+// UI.setEditorComponent and UI.addAutocompleteProvider hand the extension's
+// factory to the bridge untouched; the bridge owns the TUI side, wraps the
+// factory against the Go editor/provider it installs, and calls the extension's
+// callbacks back through tsgo.Call. See the SetEditorComponent and
+// AddAutocompleteProvider implementations there.
+declare function __ts2goHost_setEditorComponent(factory: any): void;
+declare function __ts2goHost_addAutocompleteProvider(factory: any): void;
+// __pi_AutocompleteSurface names the members of the provider object a factory
+// receives as `current` and returns. It is ambient and unreferenced on purpose:
+// the object itself is built by the extension and consumed by the bridge above,
+// so there is no runtime to host for this type. It declares the member names so
+// a factory that delegates (`current.getSuggestions(...)`) resolves instead of
+// being rejected as an unsupported method.
+declare class __pi_AutocompleteSurface {
+  getSuggestions(...args: any[]): any;
+  applyCompletion(...args: any[]): any;
+}
 declare function __ts2goHost_setTitle(title: string): void;
 declare function __ts2goHost_setHiddenThinkingLabel(label: string): void;
 declare function __ts2goHost_setWorkingVisible(visible: boolean): void;
@@ -42,6 +60,10 @@ declare function __ts2goHost_modelGetError(): string;
 declare function __ts2goHost_modelGetAvailable(): string;
 declare function __ts2goHost_execJSON(command: string, args: string): string;
 declare function __ts2goHost_sendUserMessage(content: string, deliverAs: string): void;
+// Custom-message injection (lib/ts2goext/pi_bridge_actions.go SendMessage):
+// the bridge takes JSON because the host decodes the message and the options
+// object itself rather than a stringified echo.
+declare function __ts2goHost_sendMessage(message: string, options: string): void;
 declare function __ts2goHost_registerCommand(name: string, description: string): void;
 declare function __ts2goHost_registerCommandHandler(name: string, handler: () => void): void;
 declare function __ts2goHost_commandArgs(): string;
@@ -64,10 +86,56 @@ declare function __ts2goHost_setModel(model: string): boolean;
 declare function __ts2goHost_registerFlag(name: string, options: string): void;
 declare function __ts2goHost_registerMessageRenderer(type: string, renderer: () => void): void;
 declare function __ts2goHost_registerEntryRenderer(type: string, renderer: () => void): void;
+// Footer/header surface bridges (lib/ts2goext/pi_bridge_surface.go). The shim
+// calls the factory with the theme proxy on the JS side and hands the resulting
+// component to the bridge, which installs its render(width) as the surface
+// renderer (sdk.Context.SetFooterRenderer/SetHeaderRenderer).
+declare function __ts2goHost_setFooterRenderer(component: any): void;
+declare function __ts2goHost_setHeaderRenderer(component: any): void;
+// Editor/input dialog bridges (lib/ts2goext/ts2goext.go Editor/Input):
+// ctx.ui.editor / ctx.ui.input over sdk.Context.Editor/EditorWithoutPrefill
+// and Context.Input; an absent prefill/placeholder is Pi's undefined.
+declare function __ts2goHost_editor(title: string, initial?: string): any;
+declare function __ts2goHost_input(title: string, placeholder?: string): any;
+// Shortcut bridge (lib/ts2goext/ts2goext.go RegisterShortcut/RegisterShortcutHandler):
+// pi.registerShortcut over sdk.Extension.Shortcut; the handler crosses the
+// boundary as a stored callback, as registerCommand's does.
+declare function __ts2goHost_registerShortcut(key: string, description: string): void;
+declare function __ts2goHost_registerShortcutHandler(key: string, handler: () => void): void;
 declare function __ts2goHost_renderArgs(): string;
 declare function __ts2goHost_renderOptions(): string;
 declare function __ts2goHost_renderWidth(): number;
 declare function __ts2goHost_setRenderResult(lines: string): void;
+// __ts2goHost_unsupported reports a member this shim does not serve yet; the
+// name is what the extension sees, so it stays exact.
+//
+// INVENTORY of what still reaches it. Six of the seven members have a faithful
+// Go implementation on BOTH sides already: the gap is that this shim never
+// calls the bridge, NOT that the capability is missing. Do not read this list
+// as "not implemented".
+//
+//   ui.setFooter         sdk.Context.SetFooter (extensions/sdk/context.go:2064);
+//                        host handler ui_bridge.go:1605;
+//                        classified host_calls.go:62
+//   ui.setHeader         sdk.Context.SetHeader (context.go:2090);
+//                        ui_bridge.go:1607; host_calls.go:62
+//   ui.editor            sdk.Context.Editor / EditorWithoutPrefill
+//                        (context.go:595, 601); ui_bridge.go:1601;
+//                        host_calls.go:47; ui_prompt.go:64
+//   ui.input             sdk.Context.Input* (context.go:524-589);
+//                        ui_bridge.go:1587; host_calls.go:47; ui_prompt.go:63
+//   registerShortcut     API.RegisterShortcut (coding/extension/api.go:304) and
+//                        coding/extension/shortcut.go
+//   theme.*              a full UITheme (extensions/sdk/ui_theme.go: Fg 144,
+//                        Bg 157, Style 339), and the palette is already on the
+//                        wire: host.go:1856 caches it in connStatePushCache and
+//                        host.go:2031 pushes it with every state update. The
+//                        shim merely never decodes it.
+//
+// Only unregisterTool is genuinely absent: no Go implementation exists on
+// either side (its only other hit is pi-codemode's runtime/execution.js).
+// Serving the six is a scope decision taken above this file, not evidence that
+// they are unimplemented.
 declare function __ts2goHost_unsupported(name: string): void;
 declare function __ts2goHost_homedir(): string;
 declare function __ts2goHost_fetchText(url: string): string;
@@ -79,26 +147,31 @@ declare function __ts2goHost_parseFrontmatter(content: string): string;
 declare function __ts2goHost_dispatchCommand(): void;
 declare function __ts2goHost_dispatchEvent(): void;
 
+// __ts2goHost_themeCall serves one theme-proxy member. The host renders it
+// through the connection's cached palette (sdk.Context.UITheme,
+// extensions/sdk/ui_theme.go), so a styled renderer is styled instead of loud.
+// `b` carries the member's second argument (the fg/bg token pair's text, or
+// the JSON-encoded style options); members with one argument pass "".
+declare function __ts2goHost_themeCall(member: string, a: string, b: string): string;
+
 // __pi_unservedTheme is the theme proxy handed to message/entry renderers.
-// The theme object belongs to the drawing process and is not served across
-// the subprocess boundary; every style member fails with a named error so a
-// styled renderer is loud instead of silently unstyled.
-function __pi_themeUnsupported(member: string): string {
-  __ts2goHost_unsupported("theme." + member);
-  return "";
-}
+// Every style member is served by __ts2goHost_themeCall; the theme is reachable
+// because the host caches the palette per connection (host.go:1856) and pushes
+// it with every state update (host.go:2031), and extensions/sdk/ui_theme.go
+// carries a faithful UITheme (Fg, Bg, Style). A member the bridge cannot serve
+// still fails loudly with a named error instead of silently rendering unstyled.
 function __pi_unservedTheme(): any {
   return {
-    fg: (_color: string, _text: string): string => __pi_themeUnsupported("fg"),
-    bg: (_color: string, _text: string): string => __pi_themeUnsupported("bg"),
-    bold: (_text: string): string => __pi_themeUnsupported("bold"),
-    italic: (_text: string): string => __pi_themeUnsupported("italic"),
-    underline: (_text: string): string => __pi_themeUnsupported("underline"),
-    inverse: (_text: string): string => __pi_themeUnsupported("inverse"),
-    strikethrough: (_text: string): string => __pi_themeUnsupported("strikethrough"),
-    style: (_text: string, _options: any): string => __pi_themeUnsupported("style"),
-    getFgAnsi: (_color: string): string => __pi_themeUnsupported("getFgAnsi"),
-    getBgAnsi: (_color: string): string => __pi_themeUnsupported("getBgAnsi"),
+    fg: (color: string, text: string): string => __ts2goHost_themeCall("fg", color, text),
+    bg: (color: string, text: string): string => __ts2goHost_themeCall("bg", color, text),
+    bold: (text: string): string => __ts2goHost_themeCall("bold", text, ""),
+    italic: (text: string): string => __ts2goHost_themeCall("italic", text, ""),
+    underline: (text: string): string => __ts2goHost_themeCall("underline", text, ""),
+    inverse: (text: string): string => __ts2goHost_themeCall("inverse", text, ""),
+    strikethrough: (text: string): string => __ts2goHost_themeCall("strikethrough", text, ""),
+    style: (text: string, options: any): string => __ts2goHost_themeCall("style", text, JSON.stringify(options === undefined || options === null ? {} : options)),
+    getFgAnsi: (color: string): string => __ts2goHost_themeCall("getFgAnsi", color, ""),
+    getBgAnsi: (color: string): string => __ts2goHost_themeCall("getBgAnsi", color, ""),
   };
 }
 
@@ -260,12 +333,23 @@ class UI {
   setWorkingMessage(message: string): void { __ts2goHost_setWorkingMessage(message); }
   setWorkingIndicator(options: any): void { __ts2goHost_setWorkingIndicator(JSON.stringify(options)); }
   setTheme(theme: string): boolean { return __ts2goHost_setTheme(theme); }
-  setFooter(factory: any): void { __ts2goHost_unsupported("setFooter"); }
-  setHeader(factory: any): void { __ts2goHost_unsupported("setHeader"); }
-  setEditorComponent(factory: any): void { __ts2goHost_unsupported("setEditorComponent"); }
-  addAutocompleteProvider(provider: any): void { __ts2goHost_unsupported("addAutocompleteProvider"); }
-  editor(title: string, initial?: string): any { __ts2goHost_unsupported("editor"); return undefined; }
-  input(title: string, placeholder?: string): any { __ts2goHost_unsupported("input"); return undefined; }
+  setFooter(factory: any): void {
+    if (factory === undefined || factory === null) { __ts2goHost_setFooterRenderer(undefined); return; }
+    // The factory runs here so theme.fg/bg inside it are styled; tui and
+    // footerData have no subprocess form, so the factory receives null for
+    // them and a factory that needs them fails loudly.
+    const component = factory(null, __pi_unservedTheme(), null);
+    __ts2goHost_setFooterRenderer(component);
+  }
+  setHeader(factory: any): void {
+    if (factory === undefined || factory === null) { __ts2goHost_setHeaderRenderer(undefined); return; }
+    const component = factory(null, __pi_unservedTheme());
+    __ts2goHost_setHeaderRenderer(component);
+  }
+  setEditorComponent(factory: any): void { __ts2goHost_setEditorComponent(factory); }
+  addAutocompleteProvider(provider: any): void { __ts2goHost_addAutocompleteProvider(provider); }
+  editor(title: string, initial?: string): any { return __ts2goHost_editor(title, initial); }
+  input(title: string, placeholder?: string): any { return __ts2goHost_input(title, placeholder); }
 }
 
 class ModelRegistry {
@@ -303,6 +387,9 @@ class Pi {
   async exec(command: string, args: string[]): Promise<any> { return JSON.parse(__ts2goHost_execJSON(command, JSON.stringify(args))); }
   sendUserMessage(content: string, options?: { deliverAs?: string }): void {
     __ts2goHost_sendUserMessage(content, options && options.deliverAs ? options.deliverAs : "");
+  }
+  sendMessage(message: any, options?: any): void {
+    __ts2goHost_sendMessage(JSON.stringify(message === undefined ? null : message), JSON.stringify(options === undefined ? {} : options));
   }
   registerCommand(name: string, opts: CommandOptions): void {
     __ts2goHost_registerCommand(name, opts.description);
@@ -343,7 +430,12 @@ class Pi {
   appendEntry<T = any>(customType: string, data?: T): void { __ts2goHost_appendEntry(customType, JSON.stringify(data === undefined ? null : data)); }
   setModel(model: any): boolean { return __ts2goHost_setModel(JSON.stringify(model)); }
   registerFlag(name: string, options: any): void { __ts2goHost_registerFlag(name, JSON.stringify(options === undefined ? {} : options)); }
-  registerShortcut(key: any, options: any): void { __ts2goHost_unsupported("registerShortcut"); }
+  registerShortcut(key: any, options: any): void {
+    __ts2goHost_registerShortcut(String(key), options?.description ?? "");
+    const h = options?.handler;
+    if (h === undefined || h === null) return;
+    __ts2goHost_registerShortcutHandler(String(key), () => { h(new Context()); });
+  }
   registerMessageRenderer<T = any>(type: string, renderer: (message: T, options: { expanded: boolean; outputPad: boolean }, theme: any, width?: number) => string[] | undefined): void {
     __ts2goHost_registerMessageRenderer(type, () => {
       const message = JSON.parse(__ts2goHost_renderArgs());

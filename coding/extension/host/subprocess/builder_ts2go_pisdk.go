@@ -147,7 +147,11 @@ const piSDKShimDir = "_pisdk"
 // (`declare const process: any;`, the performance clock, __PiError); the shim
 // path prepends an equivalent preamble to every staged source so bare global
 // usage and error construction keep compiling.
-const piSDKGlobalPreamble = "declare const process: any;\ndeclare const performance: { now(): number };\nclass __PiError { constructor(message: string) {} }\n"
+// __PiError carries its message: rewritePiErrors substitutes it for Error, and
+// a bridge that catches a thrown value reads .message off the object (see
+// jsErrorMessage in lib/ts2goext/pi_bridge_ui.go). A constructor that dropped
+// the argument would leave every rewritten throw unreadable downstream.
+const piSDKGlobalPreamble = "declare const process: any;\ndeclare const performance: { now(): number };\nclass __PiError { message: string; constructor(message: string) { this.message = message; } }\n"
 
 // piSDKAPIWrapper is the shim-path Register/Command/Event trio. The regex
 // pipeline's piAPIWrapper calls the host dispatch functions directly because

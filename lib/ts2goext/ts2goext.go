@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -43,6 +44,7 @@ type state struct {
 	events           map[string]bool
 	commandCalls     map[string]tsgo.Value
 	eventCalls       map[string]tsgo.Value
+	shortcutCalls    map[string]tsgo.Value
 	toolCalls        map[string]tsgo.Value
 	messageCalls     map[string]tsgo.Value
 	entryCalls       map[string]tsgo.Value
@@ -134,6 +136,53 @@ func RegisterCommand(name, description tsgo.Value) tsgo.Value {
 		dispatch(ctx, cmdName)
 		return nil
 	})
+	return tsgo.Undefined
+}
+
+// RegisterShortcut implements __ts2goHost_registerShortcut. The handler is
+// stored separately by RegisterShortcutHandler (functions cannot cross the
+// JSON boundary), mirroring how registerCommand splits declaration from
+// handler. KeyID is Pi's key string ("ctrl+shift+p"), so no marshalling is
+// needed beyond the strings.
+func RegisterShortcut(key, description tsgo.Value) tsgo.Value {
+	ext := stateOf(context.Background()).ext
+	if ext == nil {
+		return tsgo.Undefined
+	}
+	e := ext
+	shortcutKey, desc := txt(key), txt(description)
+	e.Shortcut(shortcutKey, desc, func(ctx sdk.Context) error {
+		s := stateOf(context.Background())
+		if s == nil {
+			return nil
+		}
+		setActive(ctx)
+		defer clearActive()
+		handler := callbackStore(s, "shortcut")[shortcutKey]
+		if handler.IsUndefined() {
+			return nil
+		}
+		var (
+			throwMsg string
+			threw    bool
+		)
+		tsgo.TryCatch(func() {
+			tsgo.Call(handler)
+		}, func(v tsgo.Value) {
+			threw, throwMsg = true, jsErrorMessage(v)
+		})
+		if threw {
+			return errors.New(throwMsg)
+		}
+		return nil
+	})
+	return tsgo.Undefined
+}
+
+// RegisterShortcutHandler implements __ts2goHost_registerShortcutHandler:
+// stores the JS handler RegisterShortcut's shortcut fires.
+func RegisterShortcutHandler(key, handler tsgo.Value) tsgo.Value {
+	callbackStore(stateOf(context.Background()), "shortcut")[txt(key)] = handler
 	return tsgo.Undefined
 }
 
@@ -351,6 +400,60 @@ func GetSessionName() tsgo.Value {
 		}
 	}
 	return strv("")
+}
+
+// Editor implements __ts2goHost_editor: the dialog of ctx.ui.editor.
+// An undefined prefill is Pi's editor(title) (no prefill member on the wire);
+// a confirmed result is the dialog's text and a cancellation is undefined,
+// as Pi's editor() resolves it.
+func Editor(title, initial tsgo.Value) tsgo.Value {
+	c, ok := currentContext()
+	if !ok {
+		tsgo.Throw(tsgo.Error(notInitializedError))
+		return tsgo.Undefined
+	}
+	var (
+		value     any
+		confirmed bool
+		err       error
+	)
+	if initial.IsUndefined() || initial.IsNull() {
+		value, confirmed, err = c.EditorWithoutPrefill(txt(title))
+	} else {
+		value, confirmed, err = c.Editor(txt(title), txt(initial))
+	}
+	if err != nil {
+		tsgo.Throw(tsgo.Error(err.Error()))
+		return tsgo.Undefined
+	}
+	if !confirmed {
+		return tsgo.Undefined
+	}
+	if s, ok := value.(string); ok {
+		return strv(s)
+	}
+	return tsgo.Undefined
+}
+
+// Input implements __ts2goHost_input: the dialog of ctx.ui.input.
+func Input(title, placeholder tsgo.Value) tsgo.Value {
+	c, ok := currentContext()
+	if !ok {
+		tsgo.Throw(tsgo.Error(notInitializedError))
+		return tsgo.Undefined
+	}
+	value, confirmed, err := c.Input(txt(title), txt(placeholder))
+	if err != nil {
+		tsgo.Throw(tsgo.Error(err.Error()))
+		return tsgo.Undefined
+	}
+	if !confirmed {
+		return tsgo.Undefined
+	}
+	if s, ok := value.(string); ok {
+		return strv(s)
+	}
+	return tsgo.Undefined
 }
 
 // Confirm implements __ts2goHost_confirm.

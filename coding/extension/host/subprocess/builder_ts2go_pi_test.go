@@ -139,6 +139,22 @@ func TestTs2goBridgeHostMethodBridges(t *testing.T) {
 		"setModel(model: any): boolean",
 		"complete(model: any, request: any, options?: any): any",
 		"hasConfiguredAuth(model: any): boolean",
+		// The three members efcda150b's shim deletion silently dropped. They are
+		// pinned here because nothing else in the non-short suite fails when the
+		// TS declarations regress: pi-dist ships no .d.ts, so TypeScript cannot
+		// catch it and the extension only fails at runtime.
+		"setEditorComponent(factory: any): void",
+		"addAutocompleteProvider(provider: any): void",
+		"sendMessage(message: any, options?: any): void",
+		// The surface and theme members the shim's deliberate unsupported stubs
+		// have since been wired to real impls (lib/ts2goext pi_bridge_surface.go
+		// and pi_bridge_theme.go); pinned so a regression back to the stub fails
+		// the build-stage gate.
+		"setFooter(factory: any): void",
+		"setHeader(factory: any): void",
+		"editor(title: string, initial?: string): any",
+		"input(title: string, placeholder?: string): any",
+		"registerShortcut(key: any, options: any): void",
 	} {
 		if !strings.Contains(agent, want) {
 			t.Errorf("staged shim missing method %q", want)
@@ -157,6 +173,8 @@ func TestTs2goBridgeHostMethodBridges(t *testing.T) {
 		"setThinkingLevel", "getThinkingLevel", "setLabel", "getFlag", "getAllTools",
 		"getActiveTools", "getCommands", "appendEntry", "setActiveTools", "setModel",
 		"modelComplete", "hasConfiguredAuth", "unsupported",
+		"setEditorComponent", "addAutocompleteProvider", "sendMessage",
+		"setFooterRenderer", "setHeaderRenderer", "themeCall", "editor", "input", "registerShortcut", "registerShortcutHandler",
 	} {
 		decl, ok := decls[name].(map[string]any)
 		if !ok || !strings.HasPrefix(decl["ts"].(string), "declare function __ts2goHost_"+name+"(") {
@@ -201,8 +219,8 @@ func TestTs2goBridgeRewritesErrorConstruction(t *testing.T) {
 		t.Fatalf("synthesizePiSDKBridge: %v", err)
 	}
 	staged := readBridgeFile(t, dir, "index.ts")
-	if !strings.Contains(staged, "class __PiError { constructor(message: string) {} }") {
-		t.Errorf("shim does not declare the plain local error class:\n%s", staged)
+	if !strings.Contains(staged, "class __PiError { message: string; constructor(message: string) { this.message = message; } }") {
+		t.Errorf("shim does not declare the plain local error class, and the class must keep the message a bridge reads back off a throw:\n%s", staged)
 	}
 	if !strings.Contains(staged, "new __PiError(\"boom\")") {
 		t.Errorf("Error construction was not rewritten:\n%s", staged)
