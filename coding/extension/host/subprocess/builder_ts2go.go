@@ -256,6 +256,12 @@ func generatedExports(dir string) ([]string, error) {
 	return names, nil
 }
 
+// ts2goVersion is the tagged release of github.com/DustinEwan/ts2go the
+// generated module requires. ts2go is an ordinary module dependency: the
+// generated go.mod requires this tag and resolves it from the module cache or
+// proxy, with no replace directive.
+const ts2goVersion = "v0.2.0"
+
 // ts2goGeneratedXSysVersion is the golang.org/x/sys version the generated
 // ts2go module pins in its go.mod require block.
 //
@@ -281,20 +287,19 @@ const ts2goGeneratedXSysVersion = "v0.49.0"
 const ts2goGeneratedXTextVersion = "v0.43.0"
 
 func writeTs2goModule(root, outDir, modulePath, hostImport, hostPkg, name string, cfg ts2goConfig, exports []string, ts2goBinary string) error {
-	pigRoot, sdkRoot, ts2goRoot, err := ts2goModuleRoots(filepath.Dir(root))
-	if err != nil {
-		return err
-	}
-	ts2goVersion, err := ts2goModuleVersion()
+	pigRoot, sdkRoot, err := ts2goModuleRoots(filepath.Dir(root))
 	if err != nil {
 		return err
 	}
 	// Replace paths are quoted when needed (AutoQuote): a cache root
 	// containing a space otherwise breaks go.mod parsing ("malformed module
 	// path ... empty path element") and every go command that consumes the
-	// generated module, including the go mod tidy below.
-	goMod := fmt.Sprintf("module %s\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/MichaelKinsy/PiG v0.0.0\n\tgithub.com/MichaelKinsy/PiG/extensions/sdk v0.0.0\n\tgithub.com/DustinEwan/ts2go %s\n\tgolang.org/x/sys %s\n\tgolang.org/x/text %s\n)\n\nreplace github.com/MichaelKinsy/PiG => %s\n\nreplace github.com/MichaelKinsy/PiG/extensions/sdk => %s\n\nreplace github.com/DustinEwan/ts2go => %s\n",
-		modulePath, ts2goVersion, ts2goGeneratedXSysVersion, ts2goGeneratedXTextVersion, modfile.AutoQuote(filepath.ToSlash(pigRoot)), modfile.AutoQuote(filepath.ToSlash(sdkRoot)), modfile.AutoQuote(filepath.ToSlash(ts2goRoot)))
+	// generated module, including the go mod tidy below. ts2go itself is
+	// required as an ordinary tagged module dependency (ts2goVersion) with no
+	// replace directive; only the PiG root and the SDK are replaced onto the
+	// extracted archive paths.
+	goMod := fmt.Sprintf("module %s\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/MichaelKinsy/PiG v0.0.0\n\tgithub.com/MichaelKinsy/PiG/extensions/sdk v0.0.0\n\tgithub.com/DustinEwan/ts2go %s\n\tgolang.org/x/sys %s\n\tgolang.org/x/text %s\n)\n\nreplace github.com/MichaelKinsy/PiG => %s\n\nreplace github.com/MichaelKinsy/PiG/extensions/sdk => %s\n",
+		modulePath, ts2goVersion, ts2goGeneratedXSysVersion, ts2goGeneratedXTextVersion, modfile.AutoQuote(filepath.ToSlash(pigRoot)), modfile.AutoQuote(filepath.ToSlash(sdkRoot)))
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(goMod), 0o644); err != nil {
 		return err
 	}
@@ -373,15 +378,6 @@ func knownExport(name string, exports []string) bool {
 		}
 	}
 	return false
-}
-
-// ts2goModuleVersion returns the module version the generated go.mod requires
-// for github.com/DustinEwan/ts2go. The module is replaced by a local path, so the
-// version only needs to be a syntactically valid one; reading it from the
-// compiler binary would need the go tool on PATH, which a stripped host does
-// not have.
-func ts2goModuleVersion() (string, error) {
-	return "v0.0.0", nil
 }
 
 // copyDirContents copies a source tree into a temporary build directory.

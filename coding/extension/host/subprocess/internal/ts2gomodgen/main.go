@@ -1,5 +1,7 @@
 // Command ts2gomodgen packages the Go modules a generated ts2go extension
-// needs, so a upi binary can build extensions without a source checkout.
+// needs (the PiG bridge and the SDK), so a upi binary can build extensions
+// without a source checkout. ts2go itself is NOT packaged: it is consumed as
+// an ordinary tagged module dependency resolved from the module cache/proxy.
 package main
 
 import (
@@ -42,19 +44,16 @@ func localClosure() ([]string, error) {
 
 func main() {
 	out := flag.String("out", "coding/extension/host/subprocess/ts2go_modules.zip", "zip output")
-	libDir := flag.String("lib", "lib/ts2go", "local module output")
-	ts2goRoot := flag.String("ts2go", "", "ts2go source checkout containing runtime/tsgo")
 	flag.Parse()
-	if err := generate(*out, *libDir, *ts2goRoot); err != nil {
+	if err := generate(*out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func generate(out, libDir, ts2goRoot string) error {
+func generate(out string) error {
 	files := map[string][]byte{
-		"pig/go.mod":   []byte("module github.com/MichaelKinsy/PiG\n\ngo 1.27.0\n"),
-		"ts2go/go.mod": []byte("module github.com/DustinEwan/ts2go\n\ngo 1.26\n"),
+		"pig/go.mod": []byte("module github.com/MichaelKinsy/PiG\n\ngo 1.27.0\n"),
 	}
 	// Embed every top-level lib/ts2goext source file so generated extensions
 	// can resolve the full host ABI (T14 added the node builtin coverage
@@ -83,15 +82,6 @@ func generate(out, libDir, ts2goRoot string) error {
 		}); err != nil {
 			return err
 		}
-	}
-	if err := addTree(files, "ts2go/runtime/tsgo", filepath.Join(ts2goRoot, "runtime", "tsgo"), func(path string) bool {
-		return !strings.HasSuffix(path, "_test.go") && !strings.HasPrefix(path, ".") && !strings.HasPrefix(path, "_")
-	}); err != nil {
-		return err
-	}
-
-	if err := writeLibModule(libDir, files); err != nil {
-		return err
 	}
 
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
@@ -156,21 +146,4 @@ func addTree(files map[string][]byte, prefix, root string, include func(string) 
 		}
 		return addFile(files, prefix+"/"+rel, path)
 	})
-}
-
-func writeLibModule(dir string, files map[string][]byte) error {
-	for name, data := range files {
-		rel, ok := strings.CutPrefix(name, "ts2go/")
-		if !ok {
-			continue
-		}
-		target := filepath.Join(dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(target, data, 0o644); err != nil {
-			return err
-		}
-	}
-	return nil
 }

@@ -14,7 +14,6 @@
 # (parity_score, runtime_score, sdk_score) and zero going down (untested,
 # orphans, divergences).
 
-TS2GO_SOURCE ?= ../ts2go
 TS2GO_MODULES := coding/extension/host/subprocess/ts2go_modules.zip
 
 .DEFAULT_GOAL := help
@@ -186,10 +185,10 @@ vendor-pi-dist-drift: parity-deps ## Fail when the vendored Pi runtime (runtime-
 .PHONY: node-runtime-drift vendor-pi-dist-drift
 
 ts2go-modules: ## Regenerate the embedded Go modules used to build ts2go extensions
-	go run ./coding/extension/host/subprocess/internal/ts2gomodgen -ts2go $(TS2GO_SOURCE) -out $(TS2GO_MODULES) -lib lib/ts2go
+	go run ./coding/extension/host/subprocess/internal/ts2gomodgen -out $(TS2GO_MODULES)
 
 ts2go-modules-drift: ## Fail when the embedded ts2go modules differ from their sources
-	@tmp=$$(mktemp -d) && go run ./coding/extension/host/subprocess/internal/ts2gomodgen -ts2go $(TS2GO_SOURCE) -out $$tmp/modules.zip -lib $$tmp/lib && cmp -s $$tmp/modules.zip $(TS2GO_MODULES) && diff -r -q $$tmp/lib lib/ts2go || { echo "ts2go modules are stale; run make ts2go-modules" >&2; rm -rf $$tmp; exit 1; }; rm -rf $$tmp
+	@tmp=$$(mktemp -d) && go run ./coding/extension/host/subprocess/internal/ts2gomodgen -out $$tmp/modules.zip && cmp -s $$tmp/modules.zip $(TS2GO_MODULES) || { echo "ts2go modules are stale; run make ts2go-modules" >&2; rm -rf $$tmp; exit 1; }; rm -rf $$tmp
 
 .PHONY: ts2go-modules ts2go-modules-drift
 

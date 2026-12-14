@@ -743,7 +743,7 @@ func hashWithStagedSDK(baseHash, sdkDir, buildType string) (string, error) {
 // hashWithTs2goShims folds the Pi shim-generation fingerprint and the ts2go
 // modules archive digest into baseHash. The ts2go builder synthesizes ambient
 // Pi stubs after the source hash is taken, and generated extensions compile
-// against the lib/ts2go sources extracted from ts2go_modules.zip, so this
+// against the bridge and SDK sources extracted from ts2go_modules.zip, so this
 // keeps the cache key tracking the shim output and module set the compiler
 // consumes.
 func hashWithTs2goShims(baseHash string) string {

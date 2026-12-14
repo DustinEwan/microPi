@@ -160,11 +160,11 @@ func TestTs2goStageRootPreservesExistingScopes(t *testing.T) {
 }
 
 func TestWriteTs2goModuleQuotesReplacePathsWithSpaces(t *testing.T) {
-	// The generated go.mod replaces three modules with local filesystem paths
-	// derived from the cache root. Interpolating those paths unquoted makes the
-	// go.mod unparseable for any cache root containing a space ("malformed
-	// module path ... empty path element"), which fails go mod tidy for real
-	// users whose home or cache directory contains a space.
+	// The generated go.mod replaces two modules (the PiG root and the SDK) with
+	// local filesystem paths derived from the cache root. Interpolating those
+	// paths unquoted makes the go.mod unparseable for any cache root containing
+	// a space ("malformed module path ... empty path element"), which fails go
+	// mod tidy for real users whose home or cache directory contains a space.
 	base := t.TempDir()
 	cacheRoot := filepath.Join(base, "cache with spaces")
 	root := filepath.Join(cacheRoot, "build")
@@ -185,14 +185,13 @@ func TestWriteTs2goModuleQuotesReplacePathsWithSpaces(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generated go.mod does not parse: %v\n%s", err, data)
 	}
-	pigRoot, sdkRoot, ts2goRoot, err := ts2goModuleRoots(cacheRoot)
+	pigRoot, sdkRoot, err := ts2goModuleRoots(cacheRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{
 		"github.com/MichaelKinsy/PiG":                filepath.ToSlash(pigRoot),
 		"github.com/MichaelKinsy/PiG/extensions/sdk": filepath.ToSlash(sdkRoot),
-		"github.com/DustinEwan/ts2go":                filepath.ToSlash(ts2goRoot),
 	}
 	if len(file.Replace) != len(want) {
 		t.Fatalf("replace count = %d, want %d:\n%s", len(file.Replace), len(want), data)
@@ -210,6 +209,25 @@ func TestWriteTs2goModuleQuotesReplacePathsWithSpaces(t *testing.T) {
 	}
 	for path := range want {
 		t.Errorf("generated go.mod is missing replace %q:\n%s", path, data)
+	}
+	// ts2go is an ordinary tagged dependency: required at the real version and
+	// never replaced.
+	var ts2goRequired bool
+	for _, r := range file.Require {
+		if r.Mod.Path == "github.com/DustinEwan/ts2go" {
+			ts2goRequired = true
+			if r.Mod.Version != ts2goVersion {
+				t.Errorf("ts2go require = %q, want %q", r.Mod.Version, ts2goVersion)
+			}
+		}
+	}
+	if !ts2goRequired {
+		t.Errorf("generated go.mod does not require github.com/DustinEwan/ts2go %s:\n%s", ts2goVersion, data)
+	}
+	for _, r := range file.Replace {
+		if r.Old.Path == "github.com/DustinEwan/ts2go" {
+			t.Errorf("generated go.mod replaces github.com/DustinEwan/ts2go; ts2go must be an ordinary tagged dependency:\n%s", data)
+		}
 	}
 }
 

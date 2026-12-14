@@ -12,12 +12,17 @@ import (
 )
 
 // The embedded ts2go_modules.zip is a build artifact: it carries the Go host
-// ABI (lib/ts2goext), the Pi SDK (extensions/sdk) and the ts2go runtime that a
-// generated extension compiles against. Generated extensions resolve
+// ABI (lib/ts2goext) and the Pi SDK (extensions/sdk) that a generated
+// extension compiles against. Generated extensions resolve
 // github.com/MichaelKinsy/PiG/lib/ts2goext from the extracted archive, not from
 // this working tree, so a bridge added to lib/ts2goext is inert in µPi until
 // the archive is rebuilt -- and the failure surfaces three layers away as a
 // ts2go compile error, not as a stale artifact.
+//
+// ts2go itself is NOT packed in the archive: it is an ordinary tagged module
+// dependency (github.com/DustinEwan/ts2go at a real version, required by the
+// generated module's go.mod with no replace), so it has a single source of
+// truth -- the published tag -- and the former lib/ts2go mirror is gone.
 //
 // The only existing gate is the Makefile target ts2go-modules-drift, which runs
 // under `make` and has no Go test behind it, so it does not run in this
@@ -26,14 +31,13 @@ import (
 // that would only prove the packer is self-consistent, which is the shape of
 // gate that let the last artifact lag go unnoticed.
 //
-// Every source compared here is in-repo (lib/ts2goext, extensions/sdk, and the
-// vendored lib/ts2go runtime), so unlike the toolchain drift gate this one
-// needs no external checkout and runs in every environment.
+// Every source compared here is in-repo (lib/ts2goext, extensions/sdk), so
+// unlike the toolchain drift gate this one needs no external checkout and runs
+// in every environment.
 
-// ts2goModulesRegenHint is the command that rebuilds the archive. It uses the
-// vendored lib/ts2go as the ts2go source so the regen is hermetic and never
-// reads the external ts2go checkout.
-const ts2goModulesRegenHint = "regenerate it with: go run ./coding/extension/host/subprocess/internal/ts2gomodgen -ts2go lib/ts2go -out coding/extension/host/subprocess/ts2go_modules.zip -lib lib/ts2go"
+// ts2goModulesRegenHint is the command that rebuilds the archive. ts2gomodgen
+// packs only the PiG bridge and the SDK; ts2go comes from the module cache.
+const ts2goModulesRegenHint = "regenerate it with: go run ./coding/extension/host/subprocess/internal/ts2gomodgen -out coding/extension/host/subprocess/ts2go_modules.zip"
 
 func openTs2goModulesZip(t *testing.T) *zip.Reader {
 	t.Helper()
@@ -169,12 +173,18 @@ func TestTs2goModulesZipSDKMatchesSource(t *testing.T) {
 	checkTs2goModulesTree(t, reader, "sdk/", filepath.Join(root, "extensions", "sdk"), func(string) bool { return true })
 }
 
-// TestTs2goModulesZipRuntimeMatchesSource covers the ts2go runtime, packed from
-// the vendored lib/ts2go tree.
-func TestTs2goModulesZipRuntimeMatchesSource(t *testing.T) {
+// TestTs2goModulesZipOmitsTs2goTree guards the separation-of-concerns ruling:
+// ts2go is an ordinary tagged module dependency (the generated module's go.mod
+// requires github.com/DustinEwan/ts2go at a real version, with no replace), so
+// it must NOT be packaged into ts2go_modules.zip. The previous drift test for
+// the ts2go runtime compared the packed tree against the vendored lib/ts2go
+// mirror; that mirror is deleted and the comparison is gone with it, replaced
+// by this guard so the ts2go tree can never sneak back into the archive.
+func TestTs2goModulesZipOmitsTs2goTree(t *testing.T) {
 	reader := openTs2goModulesZip(t)
-	root := ts2goModulesRepoRoot(t)
-	checkTs2goModulesTree(t, reader, "ts2go/runtime/tsgo/", filepath.Join(root, "lib", "ts2go", "runtime", "tsgo"), func(rel string) bool {
-		return !strings.HasSuffix(rel, "_test.go") && !strings.HasPrefix(rel, ".") && !strings.HasPrefix(rel, "_")
-	})
+	for _, file := range reader.File {
+		if strings.HasPrefix(file.Name, "ts2go/") {
+			t.Errorf("ts2go_modules.zip packs %s; ts2go is a tagged module dependency and must not be bundled. %s", file.Name, ts2goModulesRegenHint)
+		}
+	}
 }

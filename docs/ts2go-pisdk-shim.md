@@ -181,8 +181,9 @@ compiler change in microPi: the sibling ts2go repo landed the validator fix
 adds `Decl.Imported` and skips the TSG3002 gate for member calls on import
 bindings), and the shim exports `Type` as a real value re-exported from
 `typebox.ts`, so `Type.Object(...)` is a member call on an imported binding.
-The microPi-side requirement is that the vendored `lib/ts2go` and the embedded
-toolchain carry that validator fix; the corpus test
+The microPi-side requirement is that the tagged ts2go release
+(`github.com/DustinEwan/ts2go`, required by the generated module's go.mod) and
+the embedded toolchain carry that validator fix; the corpus test
 `TestTs2goPiSDKShimCorpus` is the regression gate.
 
 ## Migration plan
@@ -234,8 +235,8 @@ T15 (delete the regex passes):
   ledger coverage a release gate for `upi install`.
 - ts2go `moduleAliases` semantics (bare-specifier resolution, alias
   precedence over node_modules) must be verified against the pinned ts2go
-  (`github.com/DustinEwan/ts2go`, replaced to `lib/ts2go` in go.mod) before
-  wiring.
+  (`github.com/DustinEwan/ts2go`, required as an ordinary tagged module
+  dependency) before wiring.
 - Extensions that import SDK members by side effect only (type imports) must
   keep resolving; the alias map covers specifiers, not member names, so this
   holds by construction.

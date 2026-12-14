@@ -43,8 +43,8 @@ import (
 
 const toolchainSkipReason = `ts2go checkout not found, so the toolchain drift gate could not run.
 
-Set TS2GO_SOURCE to the ts2go checkout (the same variable "make ts2go-modules" uses),
-or place the checkout as a sibling of this repository.
+Set TS2GO_SOURCE to the ts2go checkout, or place the checkout as a sibling
+of this repository.
 
 A skipped gate is not a passing gate: drift between the embedded zips and the
 ts2go sources is invisible in this configuration. CI must run this with
@@ -136,9 +136,8 @@ func ts2goCheckout(t *testing.T) string {
 		}
 		return env
 	}
-	// Default: a sibling of the repository root, matching Makefile's
-	// "TS2GO_SOURCE ?= ../ts2go". Find the root by walking up from the
-	// package directory rather than hard-coding a depth.
+	// Default: a sibling of the repository root (../ts2go). Find the root by
+	// walking up from the package directory rather than hard-coding a depth.
 	dir, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("getwd: %v", err)
